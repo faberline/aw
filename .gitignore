@@ -1,6 +1,14 @@
+# Benchmark run output; only the directory placeholder is source.
+**/benchmarks/results/
+!**/benchmarks/results/.gitkeep
+
+# Playwright output.
+test-results/
+
 # Tool run caches and state written under the cwd; process output, never source.
 # Guard waivers (.guard/waivers.json) are source.
-.aw/
+.aw/*
+!.aw/tech-design/
 .qc/
 .meter/
 .guard/*
@@ -16,7 +24,6 @@
 .tdc/state.toml
 mutants.out
 mutants.out.old
-
 # Per-run scratch left by dispatched agents; only agents/, skills/ and plugins/
 # are source under .agents/.
 .agents/*
@@ -26,9 +33,7 @@ mutants.out.old
 .claude/settings.local.json
 .claude/scheduled_tasks.lock
 .claude/worktrees/
-.mcp.json
 .playwright-mcp/
-
 # Python, Node and environment files.
 __pycache__/
 *.py[cod]
@@ -38,7 +43,6 @@ node_modules/
 .env
 .env.*
 !.env.example
-
 # Editors and OS.
 .vscode/
 .idea/

@@ -1,6 +1,12 @@
 # aw
 
-The AW workflow engine and its Typer CLI. Managed with `uv`; requires
+The AW workflow engine, its Typer CLI, and the shared tooling for the
+Faberline repositories. The shared tooling includes agent skills and
+roles, hooks, build and release scripts, document and Rust structure
+checks, and GCP acceptance tools. See
+[Shared tooling](docs/shared-tooling.md) for the repository map and known gaps.
+
+The CLI is managed with `uv`; it requires
 Python 3.13. Install it with
 `uv tool install git+https://github.com/faberline/aw`; the canonical
 invocation, from any repository root, is `aw <group> ...` — that exact
@@ -46,6 +52,13 @@ the repository root). `e2e/test_cli.py` measures the delegation with
   verification suite stayed at `.claude/aw/verification/` and resolves this
   path through its `_paths.SCRIPTS`.
 - `e2e/` — black-box CLI cases, run with pytest via the gate above.
+- `.agents/`, `.claude/`, `.codex/`, `.gemini/` — shared agent skills,
+  roles, hooks, and settings.
+- `.claude/aw/verification/` — engine and skill verification gates.
+- `scripts/` — shared agent, Git, build, release, and contract tools.
+- `acceptance/` and `benchmarks/` — GCP acceptance and comparison tools.
+- `CONTRIBUTING.md` — shared authoring rules.
+- `docs/shared-tooling.md` — repository map and import source.
 
 ### Release plans
 
@@ -96,4 +109,7 @@ G6 and G7 may remain as recorded delivery work for the planned issues.
 ```
 uv run --project . aw release-plan --help
 uv run --project . --directory . pytest e2e/
+python3 -B scripts/agents/render_fleet.py --check-codex
+python3 -B scripts/agents/test_product_skills.py
+uv run --python 3.13 --no-project .claude/aw/verification/run_all.py --with-negative-controls
 ```

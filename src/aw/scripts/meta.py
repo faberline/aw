@@ -149,9 +149,6 @@ AW_BARE = re.compile(r"^\s*aw\s+([a-z0-9-]+)")
 # which must not be repointed at a live command, because that fabricates a
 # measurement nobody took.
 DEAD_COMMAND_EXEMPT: dict[str, tuple[str, ...]] = {
-    "CLAUDE.md": (
-        'a stray `aw wi …` now fails with "command not found"',
-    ),
     "CONTRIBUTING.md": (
         "It was `aw review --project <project>`, spliced",
         "and `aw meta init` / `sync` / `check`",
