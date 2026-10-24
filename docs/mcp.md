@@ -257,7 +257,7 @@ They can still exchange explicitly addressed messages.
 ## Thin stdio proxy
 
 A general proxy can launch with `aw mcp proxy`.
-It starts with only the two admission tools.
+It advertises the complete catalog, but initially accepts only the two admission tools.
 A proxy bound to one session can launch:
 
 ```sh

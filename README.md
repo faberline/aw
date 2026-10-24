@@ -17,7 +17,8 @@ HTTP mailbox named `aw`. Messages and handoff cards survive service restarts.
 Sessions register a logical project, a descriptive name, a scope, and a worktree.
 Each session can initiate work. Native agent type is optional delivery metadata.
 Preflight is required before registration or scope changes.
-The stdio proxy exposes two tools before admission and all 12 after admission.
+The stdio proxy advertises all 12 tools from initialization, but accepts only
+preflight and registration calls until admission succeeds.
 It binds calls to one session and keeps its credential private.
 A thin stdio proxy connects to the same service.
 The user-level installer handles Codex TOML and Claude Code/AGY JSON.
