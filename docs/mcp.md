@@ -75,9 +75,11 @@ The proxy reads the private service credential.
 The client config contains no service token.
 Each session has its own proxy, and all proxies connect to the same HTTP service.
 The installation contains no fixed native session ID or worktree identity.
-A new proxy exposes only `preflight` and `register_session`.
+A new proxy advertises the complete tool schema catalog from initialization.
+Before admission it accepts calls only to `preflight` and `register_session`.
 Register each session with its own project, descriptive name, scope, and worktree.
-After admission, the proxy exposes all 12 tools and binds their calls to that identity.
+After admission, all 12 tools can be called using that proxy's bound identity.
+Discovery is not authorization; protected calls are refused before registration.
 It keeps the private credential out of tool arguments and results.
 It does not start a native notification receiver.
 
@@ -198,8 +200,12 @@ Register with the returned `preflight_id`:
 The ticket expires after five minutes and can be used once.
 AW checks Git identity again when applying it.
 The proxy saves a mode-0600 session file and returns its path.
-It reports a tool-list change when registration completes.
-Refresh the tool list if the client keeps a cached list.
+The tool catalog stays unchanged across registration. A client that caches its
+initial catalog can use the already advertised tools after admission; it does
+not need a tool-list notification or a second discovery request. Existing
+connections that cached an older bootstrap-only catalog are not upgraded by
+this source change. Client catalog ingestion still needs separate validation;
+an SDK test cannot establish the native Codex model catalog behavior.
 Every proxy tool call uses its own bound identity.
 The proxy refreshes activity every 30 seconds and preserves reported status.
 
@@ -251,7 +257,7 @@ They can still exchange explicitly addressed messages.
 ## Thin stdio proxy
 
 A general proxy can launch with `aw mcp proxy`.
-It starts with only the two admission tools.
+It advertises the complete catalog, but initially accepts only the two admission tools.
 A proxy bound to one session can launch:
 
 ```sh
