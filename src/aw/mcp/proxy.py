@@ -80,10 +80,10 @@ async def run_proxy(url: str, token: str, session: dict | None = None, claude_ch
     remote = Remote(url, token)
 
     def visible_tools():
+        # Discovery is stable for clients that cache the initialization catalog.
+        # Advertising a schema never grants permission to call that tool.
         tools = {}
         for name, original in originals.items():
-            if not ready and name not in BOOTSTRAP_TOOLS:
-                continue
             tool = original.model_copy(deep=True)
             properties = tool.input_schema.get("properties", {})
             for field in ACTOR_FIELDS:
@@ -125,6 +125,8 @@ async def run_proxy(url: str, token: str, session: dict | None = None, claude_ch
             try:
                 if params.name not in visible_tools() or ACTOR_FIELDS & arguments.keys():
                     raise ValueError("registration required, unknown tool or attempted session override")
+                if not ready and params.name not in BOOTSTRAP_TOOLS:
+                    raise ValueError("registration required before calling this tool")
                 if params.name == "register_session" and ready:
                     if registration is not None and arguments == registration_arguments:
                         return local_result(public_registration())
@@ -155,7 +157,6 @@ async def run_proxy(url: str, token: str, session: dict | None = None, claude_ch
                     session, registration, registration_arguments = data, data, arguments.copy()
                     ready = True
                     issued.clear()
-                    await context.session.send_tool_list_changed()
                     return local_result(public_registration())
                 result = await remote.call_tool(params.name, {**arguments, **actor})
                 if not result.is_error:
@@ -190,7 +191,7 @@ async def run_proxy(url: str, token: str, session: dict | None = None, claude_ch
         if name in visible_tools() else None,
     )
     options = proxy.create_initialization_options(
-        notification_options=NotificationOptions(tools_changed=True),
+        notification_options=NotificationOptions(tools_changed=False),
         experimental_capabilities={"claude/channel": {}} if claude_channel else None,
     )
     async with stdio_server() as (incoming, outgoing):
