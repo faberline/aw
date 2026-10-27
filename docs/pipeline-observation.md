@@ -1,0 +1,229 @@
+# Pipeline observation MVP (issue #89)
+
+This tool observes boundaries. It does not schedule work, own a lease, qualify CI,
+review code, merge a PR, or close an issue. It calls no model CLI. AW itself is
+excluded from automated development targets. Codex/AGY external CLI execution is
+disabled; there is no execution fallback.
+
+## Current wiring
+
+The collector and opt-in `work.py` hooks are implemented in this branch only.
+No installed skill, sidecar manifest, scheduler, MCP service or access setting has
+been changed. Existing scheduler events can be read now. Worker receipts require
+an explicit correlation handoff; historical conversation creation is not evidence
+of a worker start, claim, finish or successful test. An attached application sidecar
+and a standalone model CLI are distinct. This implementation invokes neither.
+
+The smallest future deployment is:
+
+1. Install this observer and matched `work.py` from one reviewed version.
+2. In the existing **native** dispatcher, allocate `run_id` once, then record
+   `dispatch/started`, the actual returned conversation ID, and any fixed failure
+   reason. Pass the same run identity to its existing worker. Never resend an
+   uncertain dispatch automatically. `prepare` generates a contract, not a task.
+3. Set the existing worker helper environment, without changing owner tokens:
+   `ISSUE_OBSERVATION_DIR`, `ISSUE_OBSERVATION_RUN_ID`, `GH_REPO`, and optionally
+   `ISSUE_OBSERVATION_CONVERSATION_ID`. Each is a correlation field, never authority.
+4. Record application preflight holds/refusals with the same run ID. The helper
+   cannot see preflight failures before it starts, model task completion, or crashes
+   after it exits. Such missing boundaries remain unknown.
+5. Collect receipts with the existing controller. No new cron is needed. Back up
+   only the changed dispatcher/worker files and restore those exact files to roll
+   back; never clear a guard or lease. Global dispatcher configuration changes are
+   **not deployed or authorized by this local implementation**.
+
+`work.py` does no observation import or I/O unless opted in. Observation errors are
+suppressed without retries and do not change its existing 0/2/3 exit semantics.
+`claim` means confirmed helper ownership; `finish/submitted` means normal PR
+submission and lease release, not CI success. `held` is a command boundary, not
+proof the whole model conversation terminated. Receipts state
+`worker_scope=issue-work-helper` and `model_task_state=unknown`.
+
+## CLI (stdlib Python, no model invocation)
+
+From the repository root, use:
+
+```sh
+python3 -B plugins/faberline/skills/issue-loop/scripts/pipeline_observer.py prepare --repo faberline/tape
+python3 -B plugins/faberline/skills/issue-loop/scripts/pipeline_observer.py record --store /tmp/aw-observations --event-file event.json
+python3 -B plugins/faberline/skills/issue-loop/scripts/pipeline_observer.py report --store /tmp/aw-observations --run-id RUN_UUID --write-receipt
+```
+
+`record` accepts only the closed JSON schema below. It derives a missing event
+content digest; an existing digest must match. Events are immutable mode-0600
+files, atomically linked without overwrite, under `runs/RUN_UUID/events/`.
+`report --write-receipt` atomically replaces only that run's `receipt.json`.
+Keep the store in a controller-owned directory. Symlink components are rejected
+(except macOS's exact system `/tmp` and `/var` aliases). These checks are ordinary
+local hygiene, not a sandbox against concurrent malicious directory replacement.
+Digests prove content identity, **not authenticity or truthful claims**.
+
+Read the documented application scheduler output, never chat/session state:
+
+```sh
+python3 -B plugins/faberline/skills/issue-loop/scripts/pipeline_observer.py snapshot-sidecars --config CONFIG_JSON --runtime SIDECAR_DATA --store /tmp/aw-observations --repo faberline/tape
+```
+
+Only `sidecars.issue-work-REPO.enabled` and the latest normal event's timestamp,
+returned conversation ID and source-byte hash are retained. Raw prompts, errors,
+account settings and other configuration are not emitted or copied. Snapshot run
+IDs are deterministic from repo/conversation, so repeated reads deduplicate.
+The adapter is read-only and does not call agentapi, modify manifests, or create a
+conversation. Missing/malformed/denied sources return unknown, never no-work.
+
+For an explicitly selected PR, ordinary authenticated `gh api --method GET` reads
+PR metadata and paginated check runs (bounded at 50 pages):
+
+```sh
+python3 -B plugins/faberline/skills/issue-loop/scripts/pipeline_observer.py snapshot-pr --store /tmp/aw-observations --repo faberline/tape --pr 35 --run-id RUN_UUID
+```
+
+The adapter reads HEAD again to detect drift. It reports check presence/failure
+signals and observed GitHub merged state; it cannot determine required branch
+protection checks, legacy statuses, substantive review, issue acceptance or a
+safe merge. Thus even all-success check runs leave `qualification=unknown` and
+`required_checks_verified=false`. Review events can be ingested from an existing
+controller receipt using `record`, bound to exact PR/HEAD. No review is invented.
+Errors expose fixed classifications, never raw API responses or stderr.
+
+## Event contract
+
+Required: `schema=aw.pipeline.event/v1`, UUID `run_id`, allowlisted `repo`, UTC
+`at`, `stage`, `outcome`, fixed `reason`, fixed `origin`, and `evidence` list.
+Optional: content-derived `event_id`, UUID `conversation_id`, UUID or `task-N`
+`task_id`, positive integer `issue` / `pr`, 40-hex `head`, numeric `exit_code`, and
+SHA256 `receipt_sha256`. No arbitrary strings such as body, prompt, token,
+exception, owner token, shell command, environment, private URL or API payload.
+Evidence URLs accept only same-repository GitHub issue/PR/run/job/commit URLs,
+without credentials or query parameters. The enum constants in the implementation
+are the executable schema; unknown fields/enums are rejected rather than copied.
+
+Stages cover `scheduler`, `dispatch`, `conversation`, `worker_start`, `claim`,
+`finish`, `held`, `refused`, `idle`, `worker_exit`, `source_read`, `service`, `ci`,
+`review`, `merge`. CI/review/merge require exact PR and HEAD. An external report
+or fixture remains explicitly such an origin, not independently authenticated
+scheduler/worker/GitHub proof. Never relabel a model's prose as a native receipt.
+
+## Collector semantics
+
+Deduplicate by validated content digest, then sort by event time. Ambiguous
+same-time lifecycle boundaries are unknown rather than ordered by a hash.
+Missing, malformed, partial/crashed writes, future timestamps, stale worker
+records and conflicting repo/PR/HEAD bindings prevent terminal inference. Fresh
+CI/service data cannot refresh old worker evidence. New worker starts without a
+finish/held/refusal/idle boundary remain partial; an exit code alone is insufficient.
+A finished helper followed by a failed exit is also partial. Original events are
+retained even when a later observation contradicts them.
+
+All receipts always say `qualification=unknown`, `gate_authority=false`.
+`terminal_observed` refers only to the last observed helper boundary, not product
+acceptance or whole-conversation termination. Absent product logs or assertions
+never become pass. A service health failure does not establish a stopped service,
+a quota signal does not establish the sole root cause, and a deadline does not
+establish product failure. Use source receipts and their age to investigate.
+
+## First real blockers and next action
+
+The authorized read-only `aw mcp doctor --client all` observation reported three
+configured clients and `service: unavailable` (exit 1). Current doctor collapses
+several causes into that state: URL, credentials/auth, response and network.
+Configured proxy syntax is not admission or delivery proof. No service start or
+restart was attempted; it is not safe to infer which instance to start from this
+result. The intended service owner must identify the intended existing endpoint
+and normal service configuration, then use documented `aw mcp serve` / doctor
+checks and native registration receipts. This observer does not repair it.
+
+Relay's existing read-only GKE artifact triage records quota exceeded,
+unschedulable pods and deadline, with source context explicitly
+`caller-supplied-unverified`. Reuse its artifact digest and classifications as
+external observations. Product-suite start and acceptance remain unknown. No new
+Relay-specific observer, GKE run or model call is necessary.
+
+## Isolated controls
+
+```sh
+python3 -B -m unittest discover -s plugins/faberline/skills/issue-loop/tests -p test_pipeline_observer.py -v
+```
+
+Controls use temp files and mocked readers/helpers only: deduplication, reordering,
+ambiguous ties, missing/stale/partial/crash, source/head drift, fail-closed shapes,
+redaction, symlink paths, no external model execution and original worker exits.
+They are observer unit controls, not product or cloud integration evidence.
+
+## Lane and verification provenance
+
+Events additionally require `lane`, `evidence_source`, and boolean
+`independently_verified`. Builders default these from their adapter, with
+independent verification false. Lanes distinguish `agy_scheduler`,
+`agy_worker_helper`, `native_codex_worker`, `github`, `external_observation`.
+Sources distinguish normal scheduler/helper/native-task receipts, parent
+attestations, GitHub API observations, artifact triage and fixtures.
+`controls_count` and `target_repo` are optional bounded-type metadata.
+`local_candidate` / `local_controls` are report-only stages, excluded from worker
+completion and CI inference. These labels are attribution claims, not signatures.
+Even an independently inspected local test receipt is not cloud CI qualification.
+
+A parent's verified native Codex candidate can be recorded as
+`lane=native_codex_worker`, `evidence_source=parent_attestation`,
+`independently_verified=false` until this observer inspects that source receipt.
+Do not invent missing start/claim events or attribute that work to AGY. A short
+commit prefix is displayed only as reported context outside the event identity;
+HEAD-bound events require the full hash.
+
+## Concrete installation and natural-run handoff
+
+Read-only inventory confirmed the six original manifests reference:
+
+`/Users/chrischeng/.gemini/config/plugins/faberline/skills/issue-work/scripts/work.sh`
+
+The installed `work.py` baseline SHA256 is
+`6252864c3ca22f3cbc69d5fd82bd275bdf2c420c665fdf603e5110d2fc2642e7`, equal to
+this branch's parent. `work.sh` and `milestone_queue.py` also match the parent.
+Mamba/SOM have special guarded handoff prompts and do not reference that helper
+path directly; **do not replace them with ordinary blind `next` invocation**.
+
+The minimal code installation would replace only the matched installed
+`issue-work/scripts/work.py` and add `issue-loop/scripts/pipeline_observer.py`.
+Back up the existing file bytes/mode/hash; verify unchanged baseline immediately
+before replacing. Leave work.sh, selector, reviewer, all guards and leases alone.
+By itself this install remains inert: absent opt-in environment means no writes.
+
+For native Codex tasks, the existing dispatch owner can call
+`begin_native_dispatch(store, repo)` before its already-authorized dispatch, then
+`end_native_dispatch(store, contract, actual_conversation_id, original_exit)`
+after inspecting the normal result. These hooks only record and never execute,
+retry or replace the caller's original exit. Pass the contract's UUID and actual
+returned conversation/task identity to the existing child explicitly; write
+start/finish only at boundaries truly observed. This needs no model CLI or new
+scheduler. A worker hook writes to the same run only when those correlation
+values are explicitly supplied.
+
+For the **AGY application's** existing eight builtin schedules, the managed
+native dispatch adapter must supply that same before/after callback and worker
+environment contract. Current manifests directly call the documented application
+`agentapi new-conversation`; it is an app-sidecar interface, not the removed
+standalone AGY CLI. This observer does not invoke it. Simply putting a run ID in a
+prompt is not validated runtime handoff. The app-returned ID must be recorded and
+matched; absent a supported injection point, retain scheduler-only snapshots and
+unknown worker state. Do not guess an application API or response shape.
+
+Any future managed-wrapper deployment must be a separately reviewed exact delta
+to the eight `~/.gemini/config/sidecars/issue-work-REPO/sidecar.json` argument
+arrays plus the worker handoff contract; preserve the existing `*/10` schedule,
+projectId, model, enabled state and all special scope/owner holds. It must use the
+existing normal app-sidecar executor only, not add a standalone CLI fallback.
+Global `config.json` is needed only if the official entry's manifest pointer
+changes; it is not necessary for the inert two-file code install. No global
+configuration or wrapper change has been made by this MVP.
+
+Before activation: save selected manifest bytes/hashes and worker baseline;
+review the exact callback/return shape with the documented app interface; prove
+single dispatch and no retry with a fake native callback; verify redacted event
+and environment output using fixtures. Rollback restores just those exact files
+and arguments, leaving already-written receipts and all worktrees intact.
+
+After activation: wait for the next natural scheduled trigger, verify its actual
+conversation ID and run UUID, then inspect a real helper start/held/claim/finish
+receipt. Do not Run now, send an extra model request, claim a test issue, rerun
+GKE, or clear a guard as a deployment test. Failure to obtain a supported runtime
+handoff is a wiring blocker, not evidence of a failed product or stopped worker.

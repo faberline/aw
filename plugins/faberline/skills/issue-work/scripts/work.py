@@ -30,6 +30,19 @@ main_filters = importlib.util.module_from_spec(_filter_spec)
 _filter_spec.loader.exec_module(main_filters)
 
 
+def observe(stage, outcome='observed', reason='none', **subject):
+    """Optional receipt only; never grant ownership or change command results."""
+    if not os.getenv('ISSUE_OBSERVATION_DIR') or not os.getenv('ISSUE_OBSERVATION_RUN_ID'):
+        return False
+    try:
+        spec = importlib.util.spec_from_file_location('pipeline_observer', Path(__file__).resolve().parents[2] / 'issue-loop/scripts/pipeline_observer.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.worker_event(stage, outcome, reason, **subject)
+    except Exception:
+        return False
+
+
 def run(*args):
     return subprocess.check_output(args, text=True).strip()
 
@@ -205,6 +218,7 @@ def sync_main(checkout, owner, fetched):
 
 
 def main():
+    observe('worker_start', 'started')
     command = sys.argv[1] if len(sys.argv) > 1 else ''
     if command not in ('next', 'finish', 'block'):
         refuse('usage: work.sh next [--mine] | finish N summary-file | block N evidence-file')
@@ -216,6 +230,7 @@ def main():
         try:
             fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
+            observe('held', 'busy', 'guard_busy')
             print('busy: another command owns the repository guard')
             return 3
         owner = os.getenv('ISSUE_WORK_OWNER', '')
@@ -239,6 +254,7 @@ def main():
                 refuse('usage: next [--mine]')
             now = int(time.time())
             if not lease_available(lease, owner, mine, now):
+                observe('held', 'busy', 'owner_busy')
                 print('busy: lease belongs to another active or unverified session')
                 return 3
             git('fetch', '-q', 'origin', 'refs/heads/*:refs/remotes/origin/*')
@@ -284,6 +300,7 @@ def main():
                 if snapshot['selected'] is None:
                     if lease and lease.get('phase') not in ('coding', 'claiming'):
                         lease_path.unlink()
+                    observe('idle', 'idle', 'no_work')
                     print('idle: no planned todo work; submitted doing issues wait for CI')
                     return 3
                 selected = next(i for i in snapshot['issues'] if i['number'] == snapshot['selected'])
@@ -321,6 +338,7 @@ def main():
             temp_lease.write_text(json.dumps(claimed))
             temp_lease.replace(lease_path)
             tree_state.update(checkout, n, branch, wt, owner)
+            observe('claim', issue=n, pr=pr, worktree=wt)
             print(f'issue={n}\nbranch={branch}\nworktree={wt}\npr={pr or "none"}')
             return 0
         if len(sys.argv) != 4 or not sys.argv[2].isdigit():
@@ -333,6 +351,7 @@ def main():
         if command == 'block':
             run('gh', 'issue', 'comment', str(n), '--body-file', str(file))
             # Keep lease: evidence does not grant another session coding ownership.
+            observe('held', 'held', 'worker_reported_block', issue=n)
             print(f'reported evidence for #{n}; lifecycle and lease unchanged')
             return 0
         issue = gh('issue', 'view', str(n), '--json', 'state,labels')
@@ -363,13 +382,21 @@ def main():
         run('gh', 'issue', 'comment', str(n), '--body', f'Work submitted in #{pr}; waiting for required CI on the current head.')
         tree_state.update(checkout, n, branch, wt, owner, pr=pr, submitted=True)
         lease_path.unlink()
+        observe('finish', 'submitted', issue=n, pr=pr, worktree=wt)
         print(f'pr={pr}; issue #{n} remains doing; waiting for CI')
     return 0
 
 
-if __name__ == '__main__':
+def entrypoint():
     try:
-        sys.exit(main())
+        code = main()
     except (RuntimeError, subprocess.CalledProcessError, OSError, ValueError, KeyError) as exc:
+        observe('refused', 'refused', 'worker_refused')
         print(f'refused: {exc}', file=sys.stderr)
-        sys.exit(2)
+        code = 2
+    observe('worker_exit', exit_code=code)
+    return code
+
+
+if __name__ == '__main__':
+    sys.exit(entrypoint())

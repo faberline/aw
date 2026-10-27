@@ -1,0 +1,231 @@
+"""Isolated observation controls: no models, network, product binaries or Git writes."""
+import contextlib
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+    return module
+obs = load('observer_test', ROOT / 'issue-loop/scripts/pipeline_observer.py')
+work = load('worker_observer_test', ROOT / 'issue-work/scripts/work.py')
+RID = '11111111-1111-4111-8111-111111111111'
+CID = '22222222-2222-4222-8222-222222222222'
+AT = '2026-10-27T12:00:00Z'
+REPO = 'faberline/relay'
+
+class ObservationTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name); self.store = self.root / 'store'
+    def ev(self, stage='worker_start', **kw):
+        return obs.event(RID, REPO, stage, at=AT, **kw)
+    def put(self, stage='worker_start', **kw):
+        value = self.ev(stage, **kw); obs.append(self.store, value); return value
+    def report(self, **kw):
+        return obs.collect(self.store, RID, at=AT, **kw)
+    def test_closed_schema_discards_no_secret_by_accident(self):
+        for field in ('token', 'prompt', 'body', 'error', 'message', 'owner'):
+            with self.subTest(field=field), self.assertRaises(ValueError): self.ev(**{field:'SECRET'})
+    def test_unsafe_evidence_urls(self):
+        for url in ('https://github.com/faberline/core/issues/1', 'https://github.com/faberline/relay/issues/1?token=SECRET', 'https://evil.test/', 'https://x@y.test/'):
+            with self.subTest(url=url), self.assertRaises(ValueError): self.ev(evidence=[url])
+    def test_identity_constraints(self):
+        for fields in ({'head':'main'}, {'issue':True}, {'pr':0}, {'conversation_id':'SECRET'}, {'task_id':'arbitrary-secret'}):
+            with self.subTest(fields=fields), self.assertRaises(ValueError): self.ev(**fields)
+    def test_head_stages_require_binding(self):
+        for stage in ('ci','review','merge'):
+            with self.subTest(stage=stage), self.assertRaises(ValueError): self.ev(stage)
+    def test_digest_tampering(self):
+        value = self.ev(); value['reason']='network'
+        with self.assertRaises(ValueError): obs.append(self.store,value)
+    def test_append_requires_digest(self):
+        value=self.ev(); del value['event_id']
+        with self.assertRaises(ValueError): obs.append(self.store,value)
+    def test_dedup_and_atomic_file_mode(self):
+        value=self.put('idle',outcome='idle',reason='no_work'); path=obs.append(self.store,value)
+        (path.parent/'duplicate.json').write_bytes(path.read_bytes())
+        receipt=self.report(); self.assertEqual(receipt['event_count'],1); self.assertEqual(receipt['duplicates'],1)
+        self.assertEqual(path.stat().st_mode & 0o777,0o600)
+    def test_out_of_order_arrival(self):
+        self.put('finish',outcome='submitted',issue=7,pr=103,head='a'*40)
+        obs.append(self.store,obs.event(RID,REPO,'worker_start',at='2026-10-27T11:59:59Z'))
+        self.assertEqual(self.report()['worker_state'],'finish')
+    def test_crash_partial(self):
+        self.put(); self.assertEqual(self.report()['worker_state'],'unknown'); self.assertIn('partial',self.report()['reasons'])
+    def test_partial_write_is_not_success(self):
+        value=self.put('finish',outcome='submitted'); path=obs.append(self.store,value)
+        (path.parent/'.partial-crashed').write_text('{')
+        self.assertFalse(self.report()['terminal_observed'])
+    def test_missing(self): self.assertIn('missing',self.report()['reasons'])
+    def test_stale(self):
+        self.put('idle',outcome='idle'); result=obs.collect(self.store,RID,at='2026-10-27T14:00:00Z')
+        self.assertEqual(result['worker_state'],'unknown'); self.assertIn('stale',result['reasons'])
+    def test_future(self):
+        self.put('idle',outcome='idle'); self.assertIn('invalid',obs.collect(self.store,RID,at='2026-10-27T11:00:00Z')['reasons'])
+    def test_dispatch_is_not_worker_or_ci(self):
+        self.put('conversation',conversation_id=CID)
+        receipt=self.report(); self.assertTrue(receipt['conversation_created']); self.assertEqual(receipt['worker_state'],'unknown')
+        self.assertEqual(receipt['qualification'],'unknown'); self.assertFalse(receipt['gate_authority'])
+    def test_model_or_external_pass_not_qualification(self):
+        self.put('ci',outcome='pass',pr=103,head='a'*40)
+        self.assertEqual(self.report()['qualification'],'unknown')
+    def test_context_drift_not_collapsed(self):
+        self.put('ci',outcome='pass',pr=103,head='a'*40)
+        self.put('review',outcome='pass',pr=103,head='b'*40)
+        self.assertIn('head_mismatch',self.report()['reasons'])
+    def test_invalid_file(self):
+        path=obs.append(self.store,self.ev()); (path.parent/'broken.json').write_text('bad')
+        self.assertIn('invalid',self.report()['reasons'])
+    def test_symlink_event_rejected(self):
+        path=obs.append(self.store,self.ev()); (path.parent/'linked.json').symlink_to(path)
+        self.assertIn('invalid',self.report()['reasons'])
+    def test_disabled_worker_does_nothing(self):
+        with patch.dict(os.environ,{},clear=True), patch.object(obs,'append') as append:
+            self.assertFalse(obs.worker_event('worker_start')); append.assert_not_called()
+    def test_unwritable_worker_observation_cannot_raise(self):
+        with patch.dict(os.environ,ISSUE_OBSERVATION_DIR=str(self.store),ISSUE_OBSERVATION_RUN_ID=RID,GH_REPO=REPO),patch.object(obs,'append',side_effect=PermissionError('SECRET')):
+            self.assertFalse(obs.worker_event('worker_start'))
+    def test_prepare_never_invokes_model_or_files(self):
+        with patch.object(obs.subprocess,'run') as runner:
+            result=obs.prepare_run(REPO); runner.assert_not_called()
+        self.assertFalse(self.store.exists()); self.assertEqual(result['external_model_cli'],'disabled')
+        self.assertFalse(result['live_wiring']); self.assertEqual(result['worker_result'],'unknown')
+    def test_aw_automation_refused(self):
+        with self.assertRaises(ValueError): obs.prepare_run('faberline/aw')
+    def test_no_executable_dispatch_interface(self):
+        self.assertFalse(hasattr(obs,'dispatch'))
+        with contextlib.redirect_stderr(io.StringIO()),self.assertRaises(SystemExit): obs.main(['dispatch'])
+    def test_symlink_store_ancestor_refused(self):
+        target=self.root/'target'; target.mkdir(); alias=self.root/'alias'; alias.symlink_to(target,target_is_directory=True)
+        with self.assertRaises(ValueError): obs.append(alias/'store',self.ev())
+        self.assertIn('invalid',obs.collect(alias/'store',RID,at=AT)['reasons'])
+        with self.assertRaises(ValueError): obs.write_receipt(alias/'store',{'run_id':RID})
+    def test_fresh_ci_does_not_refresh_old_terminal(self):
+        obs.append(self.store,obs.event(RID,REPO,'finish',outcome='submitted',at='2026-10-27T09:00:00Z'))
+        self.put('ci',outcome='observed',pr=103,head='a'*40)
+        self.assertIn('stale',self.report()['reasons']); self.assertEqual(self.report()['worker_state'],'unknown')
+    def test_finish_head_and_ci_mismatch(self):
+        self.put('finish',outcome='submitted',pr=103,head='a'*40)
+        self.put('ci',outcome='observed',pr=103,head='b'*40)
+        self.assertIn('head_mismatch',self.report()['reasons'])
+    def reader(self, checks=None, merged=False):
+        pull={'number':103,'head':{'sha':'a'*40},'base':{'repo':{'full_name':REPO}},'merged':merged}
+        def read(endpoint):
+            if '/check-runs?' in endpoint: return {'total_count':len(checks or []),'check_runs':checks or []}
+            return pull
+        return read
+    def test_github_empty_checks_unknown(self):
+        value=obs.snapshot_pr(self.store,REPO,103,RID,self.reader())
+        self.assertEqual(value['check_count'],0); self.assertFalse(value['required_checks_verified'])
+        self.assertEqual(value['qualification'],'unknown')
+    def test_github_actual_merge_is_observation_only(self):
+        value=obs.snapshot_pr(self.store,REPO,103,RID,self.reader([{'head_sha':'a'*40,'status':'completed','conclusion':'success'}],True))
+        self.assertTrue(value['merged']); self.assertEqual(value['qualification'],'unknown')
+    def test_github_wrong_head_rejected(self):
+        value=obs.snapshot_pr(self.store,REPO,103,RID,self.reader([{'head_sha':'b'*40}]))
+        self.assertEqual(value['outcome'],'unknown'); self.assertEqual(self.report()['ci_review_merge_reports'],[])
+    def test_github_partial_inventory_rejected(self):
+        read=self.reader()
+        def reader(endpoint):
+            if '/check-runs?' in endpoint: return {'total_count':2,'check_runs':[]}
+            return read(endpoint)
+        self.assertEqual(obs.snapshot_pr(self.store,REPO,103,RID,reader)['outcome'],'unknown')
+    def test_github_denial_no_raw_error(self):
+        def read(endpoint): raise PermissionError('SECRET')
+        value=obs.snapshot_pr(self.store,REPO,103,RID,read)
+        self.assertEqual(value['outcome'],'unknown'); self.assertNotIn('SECRET',json.dumps(value))
+    def test_equal_lifecycle_timestamps_unknown(self):
+        self.put('worker_start'); self.put('finish',outcome='submitted')
+        self.assertEqual(self.report()['worker_state'],'unknown'); self.assertIn('partial',self.report()['reasons'])
+    def test_malformed_sidecar_shapes_unknown(self):
+        config=self.root/'config.json'
+        for value in ([],None,'bad'):
+            config.write_text(json.dumps({'sidecars':{'issue-work-relay':value}}))
+            self.assertEqual(obs.snapshot_sidecars(config,self.root,self.store,[REPO])[0]['worker_state'],'unknown')
+    def test_malformed_source_shapes_unknown(self):
+        source=self.root/'runtime/issue-work-relay/events'; source.mkdir(parents=True)
+        config=self.root/'config.json'; config.write_text(json.dumps({'sidecars':{'issue-work-relay':{'enabled':True}}}))
+        for value in ([],None,'bad'):
+            (source/'a.json').write_text(json.dumps(value))
+            self.assertEqual(obs.snapshot_sidecars(config,self.root/'runtime',self.store,[REPO])[0]['worker_state'],'unknown')
+    def test_equivalent_timestamp_ties_unknown(self):
+        self.put('worker_start')
+        obs.append(self.store,obs.event(RID,REPO,'finish',outcome='submitted',at='2026-10-27T12:00:00.000000+00:00'))
+        self.assertIn('partial',self.report()['reasons'])
+    def test_parent_traversal_rejected(self):
+        with self.assertRaises(ValueError): obs.append(self.root/'child/../store',self.ev())
+        self.assertIn('invalid',obs.collect(self.root/'child/../store',RID,at=AT)['reasons'])
+    def test_github_malformed_shapes_unknown(self):
+        read=self.reader()
+        for value in ([],None,{'total_count':1,'check_runs':[None]}, {'total_count':1,'check_runs':['bad']}):
+            def reader(endpoint):
+                return value if '/check-runs?' in endpoint else read(endpoint)
+            result=obs.snapshot_pr(self.store,REPO,103,RID,reader)
+            self.assertEqual(result['outcome'],'unknown')
+    def test_snapshot_source_ancestor_symlink_rejected(self):
+        real=self.root/'actual';real.mkdir();alias=self.root/'alias';alias.symlink_to(real,target_is_directory=True)
+        config=real/'config.json';config.write_text('{}')
+        with self.assertRaises(ValueError): obs.snapshot_sidecars(alias/'config.json',real,self.store,[REPO])
+    def test_native_candidates_are_not_agy_execution_or_ci(self):
+        self.put('local_candidate',lane='native_codex_worker',evidence_source='parent_attestation',independently_verified=False,controls_count=53,issue=73)
+        receipt=self.report(); self.assertEqual(receipt['lanes'],['native_codex_worker'])
+        self.assertEqual(len(receipt['candidate_reports']),1); self.assertEqual(receipt['worker_state'],'unknown')
+        self.assertEqual(receipt['qualification'],'unknown'); self.assertFalse(receipt['candidate_reports'][0]['independently_verified'])
+    def test_provenance_types_and_enums(self):
+        for fields in ({'lane':'unknown-cli'}, {'evidence_source':'SECRET'}, {'independently_verified':'yes'}, {'controls_count':True}):
+            with self.subTest(fields=fields),self.assertRaises(ValueError):self.ev(**fields)
+    def test_native_dispatch_hooks_only_record_observed_result(self):
+        with patch.object(obs.subprocess,'run') as invoke:
+            contract=obs.begin_native_dispatch(self.store,REPO)
+            self.assertTrue(obs.end_native_dispatch(self.store,contract,CID,0)); invoke.assert_not_called()
+        receipt=obs.collect(self.store,contract['run_id'])
+        self.assertTrue(receipt['conversation_created']); self.assertEqual(receipt['worker_state'],'unknown')
+    def test_native_dispatch_hooks_fail_without_changing_caller_exit(self):
+        with patch.object(obs,'append',side_effect=PermissionError('SECRET')):
+            contract=obs.begin_native_dispatch(self.store,REPO)
+            self.assertFalse(contract['observation_recorded'])
+            self.assertFalse(obs.end_native_dispatch(self.store,contract,None,17))
+    def test_native_dispatch_bad_result_unknown_no_retry(self):
+        contract=obs.begin_native_dispatch(self.store,REPO)
+        self.assertTrue(obs.end_native_dispatch(self.store,contract,'not-a-uuid',0))
+        receipt=obs.collect(self.store,contract['run_id'])
+        self.assertFalse(receipt['conversation_created']); self.assertEqual(receipt['qualification'],'unknown')
+    def test_snapshot_does_not_persist_prompt(self):
+        source=self.root/'runtime/issue-work-relay/events'; source.mkdir(parents=True)
+        raw={'timestampMs':'1793102400000','error':'','payload':{'newConversation':{'prompt':'SECRET','conversationId':CID}}}
+        (source/'a.json').write_text(json.dumps(raw)); config=self.root/'config.json'; config.write_text(json.dumps({'sidecars':{'issue-work-relay':{'enabled':True,'private':'SECRET'}}}))
+        result=obs.snapshot_sidecars(config,self.root/'runtime',self.store,[REPO]); again=obs.snapshot_sidecars(config,self.root/'runtime',self.store,[REPO])
+        self.assertEqual(result,again); self.assertEqual(result[0]['worker_state'],'unknown')
+        self.assertNotIn('SECRET',''.join(p.read_text() for p in self.store.rglob('*.json')))
+    def test_snapshot_missing_not_idle(self):
+        config=self.root/'config.json'; config.write_text('{}')
+        result=obs.snapshot_sidecars(config,self.root,self.store,[REPO]); self.assertEqual(result[0]['worker_state'],'unknown')
+    def test_receipt_write_and_cli(self):
+        self.put('idle',outcome='idle'); receipt=self.report(); path=obs.write_receipt(self.store,receipt)
+        self.assertEqual(json.loads(path.read_text()),receipt)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(obs.main(['report','--store',str(self.store),'--run-id',RID,'--write-receipt']),0)
+    def test_original_worker_exit_semantics(self):
+        for code in (0,2,3):
+            with self.subTest(code=code),patch.object(work,'main',return_value=code),patch.object(work,'observe') as emit:
+                self.assertEqual(work.entrypoint(),code); self.assertEqual(emit.call_args.kwargs,{'exit_code':code})
+    def test_original_refusal_exit_semantics(self):
+        with patch.object(work,'main',side_effect=RuntimeError('existing refusal')),patch.object(work,'observe') as emit,contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(work.entrypoint(),2); self.assertEqual(emit.call_args.kwargs,{'exit_code':2})
+    def test_worker_hook_disabled_avoids_import(self):
+        with patch.dict(os.environ,{},clear=True),patch.object(work.importlib.util,'spec_from_file_location') as loader:
+            self.assertFalse(work.observe('worker_start')); loader.assert_not_called()
+    def test_worker_hook_import_failure_preserves_operation(self):
+        with patch.dict(os.environ,ISSUE_OBSERVATION_DIR=str(self.store),ISSUE_OBSERVATION_RUN_ID=RID),patch.object(work.importlib.util,'spec_from_file_location',side_effect=PermissionError('SECRET')):
+            self.assertFalse(work.observe('worker_start'))
+
+if __name__=='__main__': unittest.main()
