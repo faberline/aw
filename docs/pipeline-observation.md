@@ -333,3 +333,50 @@ which helper was executed. Neither option closes the helper-call uncertainty by
 itself. A separately authorized explicit helper-entry wrapper could report its
 own execution; absence of that wrapper receipt would still not prove no helper
 ran by another path.
+
+## Offline Core helper-entry candidate (not deployed)
+
+`issue-work/scripts/observed_work.py` is a prepared, invocation-scoped launcher.
+It does not call `next` itself, change eligibility or bypass the existing
+preflight. Only when the existing worker would call `work.sh`, the proposed
+replacement is:
+
+```text
+GH_REPO=faberline/core ISSUE_WORK_OWNER=<same-existing-owner> python3 -B <skill>/scripts/observed_work.py --store <exact-Core-observation-store> --run-id <this-dispatch-UUID> -- <unchanged-helper-arguments>
+```
+
+The CLI always execs its fixed sibling `work.sh`; there is no shell evaluation
+or configurable executable. Its argument vector, working directory, business
+environment and signals are inherited unchanged. `execve` preserves the helper's
+actual exit, including success, refusal and busy/idle. It captures no arguments,
+commands, child output or private payload. Only observation variables are scoped
+to this invocation. Missing/invalid context disables diagnostics and clears stale
+inherited observation IDs; it never suppresses the original helper call. The
+repository environment must already be Core and the store must exactly match
+the Core pilot path. An old CID is discarded, rather than attributed to this
+run; the actual dispatch run-to-CID mapping provides the join.
+The launcher validates context shape, not the caller's identity or run freshness.
+A syntactically valid but explicitly stale UUID remains unverified caller
+metadata; a missing/ambiguous/stale scheduler mapping cannot establish the
+current conversation. No context value grants work or lease authority.
+
+Before exec and before `work.py` imports its modules, the launcher attempts one
+`helper_entry` receipt. This proves launcher entry only, never helper startup,
+claim, tests or success. Collector worker state remains unknown until actual
+helper lifecycle receipts exist. A known OS launch error emits fixed
+`helper_launch_error`/fail metadata if possible and returns shell-convention
+126 (cannot launch) or 127 (not found), with no raw exception. If helper module
+loading then fails, entry can exist with no worker-start/exit, leaving the
+worker outcome unknown. Observation import/write failure cannot block exec;
+if observation itself cannot load or persist, missing entry remains unknown.
+
+Deployment would require only the new launcher, the observer's two additional
+stage enums/report field, and a Core-only change to the existing helper-call
+instruction template. No hooks, cron, model, permission, owner, lease or work
+selection changes are proposed. Preserve and hash-check the current observer
+and Core prompt bytes first; restore those exact matching backups and remove
+only the newly installed launcher to roll back. This preparation performs no
+deployment or natural dispatch. Synthetic fixtures cover lost exports, absent
+context, incorrect run/store/repo, pre-import failure, write denial, raw-value
+exclusion, observed launch errors, exact run linkage and unchanged helper exits.
+The model may still omit or bypass the launcher; absence alone remains unknown.

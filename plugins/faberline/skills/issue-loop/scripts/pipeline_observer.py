@@ -14,7 +14,7 @@ import uuid
 
 SCHEMA = 'aw.pipeline.event/v1'
 REPOS = {'faberline/' + x for x in ('core', 'lumen', 'keep', 'tape', 'defer', 'relay', 'mamba', 'som', 'aw')}
-STAGES = {'tool_activity', 'session_start', 'session_stop', 'local_candidate', 'local_controls', 'source_read', 'scheduler', 'dispatch', 'conversation', 'worker_start', 'claim', 'finish', 'held', 'refused', 'idle', 'worker_exit', 'service', 'ci', 'review', 'merge'}
+STAGES = {'helper_entry', 'helper_launch_error', 'tool_activity', 'session_start', 'session_stop', 'local_candidate', 'local_controls', 'source_read', 'scheduler', 'dispatch', 'conversation', 'worker_start', 'claim', 'finish', 'held', 'refused', 'idle', 'worker_exit', 'service', 'ci', 'review', 'merge'}
 OUTCOMES = {'observed', 'started', 'pass', 'fail', 'pending', 'unknown', 'idle', 'busy', 'held', 'refused', 'submitted'}
 REASONS = {'none', 'missing', 'stale', 'partial', 'crash', 'invalid', 'network', 'permission_denied', 'helper_missing', 'guard_busy', 'owner_busy', 'handoff_unverified', 'scope_hold', 'dependency_hold', 'no_work', 'worker_refused', 'worker_reported_block', 'ci_failed', 'ci_pending', 'not_run', 'service_unavailable', 'quota_exceeded', 'unschedulable', 'deadline', 'product_not_started', 'head_mismatch', 'read_unavailable', 'model_stop', 'max_steps_exceeded', 'unknown_termination'}
 ORIGINS = {'dispatch_wrapper', 'worker_hook', 'external_report', 'scheduler_snapshot', 'github_snapshot', 'app_hook', 'fixture'}
@@ -273,6 +273,7 @@ def collect(store, run_id, max_age=3600, at=None):
                 worker_scope='issue-work-helper', model_task_state=model_state,
                 native_session_reports=sessions, native_session_reasons=session_reasons, tool_activity=tool_activity, native_session_scope='app_execution_loop',
                 candidate_reports=[v for v in values if v['stage'] in {'local_candidate', 'local_controls'}],
+                helper_entry_reports=[v for v in values if v['stage'] in {'helper_entry', 'helper_launch_error'}],
                 lanes=sorted({v['lane'] for v in values}),
                 ci_review_merge_reports=[v for v in values if v['stage'] in {'ci', 'review', 'merge'}],
                 events=values)
