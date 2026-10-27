@@ -7,12 +7,13 @@ disabled; there is no execution fallback.
 
 ## Current wiring
 
-The collector and opt-in `work.py` hooks are implemented in this branch only.
-No installed skill, sidecar manifest, scheduler, MCP service or access setting has
-been changed. Existing scheduler events can be read now. Worker receipts require
+The initial MVP was local-only. A separately recorded Core-only deployment now
+installs the matched observer/work.py and changes only Core dispatch arguments;
+its saved readback is not evidence of natural runtime success. No MCP service or
+access setting is changed. Existing scheduler events can be read now. Worker receipts require
 an explicit correlation handoff; historical conversation creation is not evidence
 of a worker start, claim, finish or successful test. An attached application sidecar
-and a standalone model CLI are distinct. This implementation invokes neither.
+and a standalone model CLI are distinct. The Core pilot adapter below uses only the documented app-sidecar agentapi interface; it never calls a standalone model CLI.
 
 The smallest future deployment is:
 
@@ -30,7 +31,7 @@ The smallest future deployment is:
 5. Collect receipts with the existing controller. No new cron is needed. Back up
    only the changed dispatcher/worker files and restore those exact files to roll
    back; never clear a guard or lease. Global dispatcher configuration changes are
-   **not deployed or authorized by this local implementation**.
+   separate from code installation; the Core-only pilot is recorded below.
 
 `work.py` does no observation import or I/O unless opted in. Observation errors are
 suppressed without retries and do not change its existing 0/2/3 exit semantics.
@@ -213,8 +214,8 @@ arrays plus the worker handoff contract; preserve the existing `*/10` schedule,
 projectId, model, enabled state and all special scope/owner holds. It must use the
 existing normal app-sidecar executor only, not add a standalone CLI fallback.
 Global `config.json` is needed only if the official entry's manifest pointer
-changes; it is not necessary for the inert two-file code install. No global
-configuration or wrapper change has been made by this MVP.
+changes; it is not necessary for the inert two-file code install. The initial MVP made no global configuration changes. The authorized Core-only
+pilot changes its one manifest argument array; seven other manifests remain unchanged.
 
 Before activation: save selected manifest bytes/hashes and worker baseline;
 review the exact callback/return shape with the documented app interface; prove
@@ -227,3 +228,32 @@ conversation ID and run UUID, then inspect a real helper start/held/claim/finish
 receipt. Do not Run now, send an extra model request, claim a test issue, rerun
 GKE, or clear a guard as a deployment test. Failure to obtain a supported runtime
 handoff is a wiring blocker, not evidence of a failed product or stopped worker.
+
+
+## Core-only native application pilot
+
+The follow-up adapter `dispatch-core-sidecar` is restricted to Core and defaults
+to a no-model dry run. Managed execution requires the documented application
+`ANTIGRAVITY_EXECUTABLE_DATA_DIR` to identify Core's existing data directory.
+The existing app-created launcher at `~/.gemini/antigravity/bin/agentapi` invokes
+`/Applications/Antigravity.app/Contents/Resources/bin/language_server agentapi`;
+it is not the removed standalone AGY binary. There is no fallback or credential
+lookup. The adapter calls exactly the original scheduled `new-conversation`,
+once; it does not add another dispatch, send-message, model change or immediate
+run. Standard output/error are discarded rather than copied into receipts.
+
+The Core manifest keeps `builtin=schedule`, its exact cron, project binding and
+restart policy. Its original prompt moves byte-for-byte into a mode-0600 helper
+file alongside the manifest. Only command arguments change to the installed
+observer's Core adapter, pointing to that prompt and the documented Core events
+directory. The adapter appends a non-authorizing correlation block with a UUID
+and environment values for existing helper commands. This is not itself proof
+that the worker used them.
+
+After the native call returns, the adapter checks normal scheduler events for
+that unique correlation marker and records the one actual returned conversation
+ID and source hash. Missing or multiple IDs remain unknown, with no resend.
+The original app command exit is preserved even if recording or mapping fails.
+Only a subsequent real helper event with that same run ID establishes worker
+hook coverage. A Core preflight that exits before the helper remains uncovered.
+Nothing enables the seven other repositories' worker correlation automatically.

@@ -307,6 +307,78 @@ def end_native_dispatch(store, contract, conversation_id=None, exit_code=None):
         return False
 
 
+def dispatch_core_sidecar(store, prompt_file, event_dir, execute=False, runner=None):
+    """Single existing Core native-app dispatch; never a standalone model CLI."""
+    repo = 'faberline/core'
+    prompt_file = checked_path(prompt_file)
+    event_dir = checked_path(event_dir)
+    if prompt_file.stat().st_size > 262144:
+        raise ValueError('prompt bound')
+    prompt = prompt_file.read_text()
+    app_agentapi = Path.home() / '.gemini/antigravity/bin/agentapi'
+    expected_events = Path.home() / '.gemini/antigravity/sidecar_data/issue-work-core/events'
+    if event_dir != expected_events:
+        raise ValueError('Core event path required')
+    if not execute:
+        return dict(repo=repo, dry_run=True, model_invoked=False,
+                    native_interface='antigravity-app-sidecar-agentapi', external_model_cli='disabled'), 0
+    # This documented sidecar variable identifies ordinary managed execution.
+    # Never inspect authentication/environment internals or create a context.
+    data_dir = os.getenv('ANTIGRAVITY_EXECUTABLE_DATA_DIR', '')
+    if not data_dir or checked_path(data_dir) != event_dir.parent / 'data':
+        raise ValueError('managed Core sidecar context required')
+    if not app_agentapi.is_file():
+        raise ValueError('app sidecar agentapi unavailable; no fallback')
+    contract = begin_native_dispatch(store, repo)
+    rid = contract['run_id']
+    marker = '<!-- aw-observation-run:' + rid + ' -->'
+    handoff = ('\n\n' + marker + '\nObservation handoff only; no new work permission. '
+               'Preserve all existing preflight, owner, lease and test rules. '
+               'For existing issue-work helper commands export these exact correlation values: '
+               + json.dumps(dict(ISSUE_OBSERVATION_DIR=str(store), ISSUE_OBSERVATION_RUN_ID=rid, GH_REPO=repo))
+               + '. Do not create extra work or tests to obtain a receipt. Missing boundaries remain unknown.')
+    runner = runner or subprocess.run
+    try:
+        result = runner([str(app_agentapi), 'new-conversation', prompt + handoff],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    except (OSError, subprocess.SubprocessError):
+        end_native_dispatch(store, contract)
+        return dict(run_id=rid, repo=repo, outcome='unknown', reason='read_unavailable', model_result='unknown'), 2
+    matches = {}
+    try:
+        files = list(event_dir.iterdir())
+        if len(files) > 10000:
+            raise ValueError('event bound')
+        for path in files:
+            if path.is_symlink() or not path.is_file() or path.stat().st_size > 1048576:
+                continue
+            raw = path.read_bytes(); value = json.loads(raw)
+            if not isinstance(value, dict) or value.get('error'):
+                continue
+            payload = value.get('payload', {})
+            item = payload.get('newConversation', {}) if isinstance(payload, dict) else {}
+            if not isinstance(item, dict) or marker not in item.get('prompt', ''):
+                continue
+            cid = item.get('conversationId')
+            if not identifier(cid):
+                continue
+            at = dt.datetime.fromtimestamp(int(value['timestampMs']) / 1000, dt.timezone.utc).isoformat()
+            matches[cid] = (at, hashlib.sha256(raw).hexdigest())
+        if len(matches) != 1:
+            raise ValueError('missing/ambiguous actual native event')
+        cid, (at, digest) = next(iter(matches.items()))
+        append(store, event(rid, repo, 'conversation', origin='dispatch_wrapper', at=at,
+                            lane='agy_scheduler', evidence_source='scheduler_event',
+                            independently_verified=True, conversation_id=cid,
+                            receipt_sha256=digest, exit_code=result.returncode))
+    except (OSError, ValueError, TypeError, KeyError, OverflowError):
+        cid = None
+        end_native_dispatch(store, contract, exit_code=result.returncode)
+    # Preserve original app command exit; no send retry, no raw output.
+    return dict(run_id=rid, repo=repo, conversation_id=cid, worker_result='unknown',
+                model_invoked=True, native_interface='antigravity-app-sidecar-agentapi'), result.returncode
+
+
 def snapshot_sidecars(config, runtime, store, repos):
     """Read only documented configuration and scheduler events, never chat state."""
     config = json.loads(checked_path(config).read_text())
@@ -412,8 +484,12 @@ def main(argv=None):
     p = sub.add_parser('prepare'); p.add_argument('--repo', required=True)
     p = sub.add_parser('snapshot-sidecars'); p.add_argument('--config', required=True); p.add_argument('--runtime', required=True); p.add_argument('--store', required=True); p.add_argument('--repo', action='append', required=True)
     p = sub.add_parser('snapshot-pr'); p.add_argument('--store', required=True); p.add_argument('--repo', required=True); p.add_argument('--pr', type=int, required=True); p.add_argument('--run-id', required=True)
+    p = sub.add_parser('dispatch-core-sidecar'); p.add_argument('--store', required=True); p.add_argument('--prompt-file', required=True); p.add_argument('--events', required=True); p.add_argument('--managed-execute', action='store_true')
     args = parser.parse_args(argv)
     try:
+        if args.command == 'dispatch-core-sidecar':
+            output, code = dispatch_core_sidecar(args.store, args.prompt_file, args.events, args.managed_execute)
+            print(json.dumps(output, sort_keys=True)); return code
         if args.command == 'record':
             value = json.loads(Path(args.event_file).read_text()); validate(value)
             if 'event_id' not in value:

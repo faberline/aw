@@ -199,6 +199,62 @@ class ObservationTests(unittest.TestCase):
         self.assertTrue(obs.end_native_dispatch(self.store,contract,'not-a-uuid',0))
         receipt=obs.collect(self.store,contract['run_id'])
         self.assertFalse(receipt['conversation_created']); self.assertEqual(receipt['qualification'],'unknown')
+    def core_setup(self):
+        events=self.root/'.gemini/antigravity/sidecar_data/issue-work-core/events';events.mkdir(parents=True)
+        prompt=self.root/'prompt.txt';prompt.write_text('SECRET original Core task')
+        executable=self.root/'.gemini/antigravity/bin/agentapi';executable.parent.mkdir(parents=True);executable.write_text('fixture only')
+        return events,prompt
+    def core_runner(self,events,code=0,ids=(CID,),include_marker=True):
+        def run(args,**kwargs):
+            self.assertEqual(args[1],'new-conversation')
+            for index,cid in enumerate(ids):
+                value={'timestampMs':'1793102400000','error':'','payload':{'newConversation':{'conversationId':cid,'prompt':args[2] if include_marker else 'unrelated SECRET'}}}
+                (events/(str(index)+'.json')).write_text(json.dumps(value))
+            return subprocess.CompletedProcess(args,code)
+        return run
+    def test_core_dryrun_never_dispatches(self):
+        events,prompt=self.core_setup()
+        with patch.object(obs.Path,'home',return_value=self.root),patch.object(obs.subprocess,'run') as run:
+            value,code=obs.dispatch_core_sidecar(self.store,prompt,events);run.assert_not_called()
+        self.assertEqual(code,0);self.assertFalse(value['model_invoked']);self.assertFalse(self.store.exists())
+    def test_core_requires_managed_context(self):
+        events,prompt=self.core_setup()
+        with patch.object(obs.Path,'home',return_value=self.root),patch.dict(os.environ,{},clear=True),patch.object(obs.subprocess,'run') as run,self.assertRaises(ValueError):
+            obs.dispatch_core_sidecar(self.store,prompt,events,True)
+        run.assert_not_called()
+    def test_core_actual_event_binds_correlation_without_copying_prompt(self):
+        events,prompt=self.core_setup()
+        with patch.object(obs.Path,'home',return_value=self.root),patch.dict(os.environ,ANTIGRAVITY_EXECUTABLE_DATA_DIR=str(events.parent/'data')):
+            value,code=obs.dispatch_core_sidecar(self.store,prompt,events,True,self.core_runner(events))
+        self.assertEqual(code,0);self.assertEqual(value['conversation_id'],CID)
+        receipt=obs.collect(self.store,value['run_id'],at=AT)
+        self.assertTrue(receipt['conversation_created']);self.assertEqual(receipt['worker_state'],'unknown')
+        self.assertNotIn('SECRET',''.join(p.read_text() for p in self.store.rglob('*.json')))
+    def test_core_nonzero_exit_preserved_and_no_retry(self):
+        events,prompt=self.core_setup();calls=[];run=self.core_runner(events,17)
+        def runner(*a,**kw):calls.append(a);return run(*a,**kw)
+        with patch.object(obs.Path,'home',return_value=self.root),patch.dict(os.environ,ANTIGRAVITY_EXECUTABLE_DATA_DIR=str(events.parent/'data')):
+            value,code=obs.dispatch_core_sidecar(self.store,prompt,events,True,runner)
+        self.assertEqual(code,17);self.assertEqual(len(calls),1)
+    def test_core_unmatched_event_does_not_invent_mapping(self):
+        events,prompt=self.core_setup()
+        with patch.object(obs.Path,'home',return_value=self.root),patch.dict(os.environ,ANTIGRAVITY_EXECUTABLE_DATA_DIR=str(events.parent/'data')):
+            value,code=obs.dispatch_core_sidecar(self.store,prompt,events,True,self.core_runner(events,include_marker=False))
+        self.assertEqual(code,0);self.assertIsNone(value['conversation_id'])
+    def test_core_ambiguous_event_does_not_invent_mapping(self):
+        events,prompt=self.core_setup()
+        with patch.object(obs.Path,'home',return_value=self.root),patch.dict(os.environ,ANTIGRAVITY_EXECUTABLE_DATA_DIR=str(events.parent/'data')):
+            value,code=obs.dispatch_core_sidecar(self.store,prompt,events,True,self.core_runner(events,ids=(CID,RID)))
+        self.assertEqual(code,0);self.assertIsNone(value['conversation_id'])
+    def test_core_missing_app_interface_no_fallback(self):
+        events,prompt=self.core_setup();(self.root/'.gemini/antigravity/bin/agentapi').unlink()
+        with patch.object(obs.Path,'home',return_value=self.root),patch.dict(os.environ,ANTIGRAVITY_EXECUTABLE_DATA_DIR=str(events.parent/'data')),patch.object(obs.subprocess,'run') as run,self.assertRaises(ValueError):
+            obs.dispatch_core_sidecar(self.store,prompt,events,True)
+        run.assert_not_called()
+    def test_core_other_repo_event_path_refused(self):
+        events,prompt=self.core_setup()
+        with patch.object(obs.Path,'home',return_value=self.root),self.assertRaises(ValueError):
+            obs.dispatch_core_sidecar(self.store,prompt,events.parent.parent/'issue-work-relay/events')
     def test_snapshot_does_not_persist_prompt(self):
         source=self.root/'runtime/issue-work-relay/events'; source.mkdir(parents=True)
         raw={'timestampMs':'1793102400000','error':'','payload':{'newConversation':{'prompt':'SECRET','conversationId':CID}}}
