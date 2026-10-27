@@ -38,7 +38,7 @@ suppressed without retries and do not change its existing 0/2/3 exit semantics.
 `claim` means confirmed helper ownership; `finish/submitted` means normal PR
 submission and lease release, not CI success. `held` is a command boundary, not
 proof the whole model conversation terminated. Receipts state
-`worker_scope=issue-work-helper` and `model_task_state=unknown`.
+`worker_scope=issue-work-helper`; native app-loop state is reported separately and never certifies helper execution.
 
 ## CLI (stdlib Python, no model invocation)
 
@@ -257,3 +257,32 @@ The original app command exit is preserved even if recording or mapping fails.
 Only a subsequent real helper event with that same run ID establishes worker
 hook coverage. A Core preflight that exits before the helper remains uncovered.
 Nothing enables the seven other repositories' worker correlation automatically.
+
+
+## Core native lifecycle receipt (no inherited environment required)
+
+The official App hook contract supplies `conversationId` and `workspacePaths` on
+stdin: https://antigravity.google/docs/hooks/ . The Core-only workspace
+`.agents/hooks.json` registers `SessionStart` and `Stop`. These callbacks return
+neutral JSON, never tool permission decisions, injected steps, or continuation.
+They ignore transcript/artifact paths, prompts and raw errors. Core checkout and
+registered worktree identity are checked from ordinary Git metadata before writing.
+
+Hook records use UUID5(repo/conversation), independent of dispatcher timing.
+Collection joins them only through the verified normal scheduler-event CID and
+source hash, not the latest conversation or an external attestation. Invalid,
+conflicting, missing or stale mappings stay unknown. This handles SessionStart
+occurring before the dispatch call returns without inventing a start event.
+`fullyIdle=false` stays background-pending; an observed fully-idle Stop is not test
+success or issue completion. Missing helper invocation remains unknown even when
+a native session start/stop is observed. This is native App callback evidence,
+not OS process inspection or a guarantee the model implemented anything.
+
+No environment inheritance across new-conversation is assumed. Existing helper
+environment correlation remains opt-in; native lifecycle receipts do not need it.
+Installation backs up the prior observer and exact local exclude bytes. Only
+`/.agents/hooks.json` is locally excluded to keep this machine setting out of
+product commits. Existing global hooks and other projects are unchanged. Rollback
+removes only the hash-matched Core hook and restores the backed-up exclude and
+observer; receipts remain. The staged native-hook rollback precedes the earlier
+Core dispatcher rollback if the entire pilot is reverted.

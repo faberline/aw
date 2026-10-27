@@ -14,13 +14,13 @@ import uuid
 
 SCHEMA = 'aw.pipeline.event/v1'
 REPOS = {'faberline/' + x for x in ('core', 'lumen', 'keep', 'tape', 'defer', 'relay', 'mamba', 'som', 'aw')}
-STAGES = {'local_candidate', 'local_controls', 'source_read', 'scheduler', 'dispatch', 'conversation', 'worker_start', 'claim', 'finish', 'held', 'refused', 'idle', 'worker_exit', 'service', 'ci', 'review', 'merge'}
+STAGES = {'session_start', 'session_stop', 'local_candidate', 'local_controls', 'source_read', 'scheduler', 'dispatch', 'conversation', 'worker_start', 'claim', 'finish', 'held', 'refused', 'idle', 'worker_exit', 'service', 'ci', 'review', 'merge'}
 OUTCOMES = {'observed', 'started', 'pass', 'fail', 'pending', 'unknown', 'idle', 'busy', 'held', 'refused', 'submitted'}
-REASONS = {'none', 'missing', 'stale', 'partial', 'crash', 'invalid', 'network', 'permission_denied', 'helper_missing', 'guard_busy', 'owner_busy', 'handoff_unverified', 'scope_hold', 'dependency_hold', 'no_work', 'worker_refused', 'worker_reported_block', 'ci_failed', 'ci_pending', 'not_run', 'service_unavailable', 'quota_exceeded', 'unschedulable', 'deadline', 'product_not_started', 'head_mismatch', 'read_unavailable'}
-ORIGINS = {'dispatch_wrapper', 'worker_hook', 'external_report', 'scheduler_snapshot', 'github_snapshot', 'fixture'}
-KEYS = {'schema', 'event_id', 'run_id', 'repo', 'at', 'stage', 'outcome', 'reason', 'origin', 'conversation_id', 'task_id', 'issue', 'pr', 'head', 'evidence', 'exit_code', 'receipt_sha256', 'lane', 'evidence_source', 'independently_verified', 'controls_count', 'target_repo'}
-LANES = {'agy_scheduler', 'agy_worker_helper', 'native_codex_worker', 'github', 'external_observation'}
-SOURCES = {'scheduler_event', 'helper_receipt', 'native_task_receipt', 'parent_attestation', 'github_api', 'artifact_triage', 'fixture', 'external_report'}
+REASONS = {'none', 'missing', 'stale', 'partial', 'crash', 'invalid', 'network', 'permission_denied', 'helper_missing', 'guard_busy', 'owner_busy', 'handoff_unverified', 'scope_hold', 'dependency_hold', 'no_work', 'worker_refused', 'worker_reported_block', 'ci_failed', 'ci_pending', 'not_run', 'service_unavailable', 'quota_exceeded', 'unschedulable', 'deadline', 'product_not_started', 'head_mismatch', 'read_unavailable', 'model_stop', 'max_steps_exceeded', 'unknown_termination'}
+ORIGINS = {'dispatch_wrapper', 'worker_hook', 'external_report', 'scheduler_snapshot', 'github_snapshot', 'app_hook', 'fixture'}
+KEYS = {'schema', 'event_id', 'run_id', 'repo', 'at', 'stage', 'outcome', 'reason', 'origin', 'conversation_id', 'task_id', 'issue', 'pr', 'head', 'evidence', 'exit_code', 'receipt_sha256', 'lane', 'evidence_source', 'independently_verified', 'controls_count', 'target_repo', 'fully_idle', 'termination_reason', 'execution_num'}
+LANES = {'agy_app_worker', 'agy_scheduler', 'agy_worker_helper', 'native_codex_worker', 'github', 'external_observation'}
+SOURCES = {'native_app_hook', 'scheduler_event', 'helper_receipt', 'native_task_receipt', 'parent_attestation', 'github_api', 'artifact_triage', 'fixture', 'external_report'}
 UUID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\Z')
 HEX = re.compile(r'[0-9a-f]{40}\Z')
 
@@ -66,12 +66,22 @@ def validate(event):
     timestamp(event['at'])
     if event.get('lane') not in LANES or event.get('evidence_source') not in SOURCES or type(event.get('independently_verified')) is not bool:
         raise ValueError('explicit provenance required')
+    if 'fully_idle' in event and type(event['fully_idle']) is not bool:
+        raise ValueError('fully idle boolean required')
+    if 'execution_num' in event and (type(event['execution_num']) is not int or event['execution_num'] < 0):
+        raise ValueError('execution number')
+    if 'termination_reason' in event and event['termination_reason'] not in {'model_stop', 'max_steps_exceeded', 'error', 'unknown'}:
+        raise ValueError('termination enum')
+    if event['stage'] == 'session_stop' and not {'fully_idle', 'termination_reason'} <= event.keys():
+        raise ValueError('native stop requires idle and termination state')
     if 'controls_count' in event and (type(event['controls_count']) is not int or event['controls_count'] < 0):
         raise ValueError('control count')
     if 'target_repo' in event and event['target_repo'] not in REPOS:
         raise ValueError('target repository')
     if event['stage'] not in STAGES or event['outcome'] not in OUTCOMES or event['reason'] not in REASONS or event['origin'] not in ORIGINS:
         raise ValueError('fixed enums required')
+    if event['stage'] in {'conversation','session_start','session_stop'} and 'conversation_id' not in event:
+        raise ValueError('native conversation identity required')
     if 'conversation_id' in event and not identifier(event['conversation_id']):
         raise ValueError('conversation identity')
     if 'task_id' in event and (not isinstance(event['task_id'], str) or not re.fullmatch(r'[0-9a-f-]{36}|task-[0-9]{1,12}', event['task_id'])):
@@ -98,7 +108,7 @@ def validate(event):
 
 def event(run_id, repo, stage, outcome='observed', reason='none', origin='external_report', **subject):
     value = dict(schema=SCHEMA, run_id=run_id, repo=repo, at=subject.pop('at', now()), stage=stage, outcome=outcome, reason=reason, origin=origin, evidence=subject.pop('evidence', []))
-    defaults = {'scheduler_snapshot': ('agy_scheduler', 'scheduler_event'), 'worker_hook': ('agy_worker_helper', 'helper_receipt'), 'github_snapshot': ('github', 'github_api'), 'fixture': ('external_observation', 'fixture')}
+    defaults = {'scheduler_snapshot': ('agy_scheduler', 'scheduler_event'), 'worker_hook': ('agy_worker_helper', 'helper_receipt'), 'github_snapshot': ('github', 'github_api'), 'fixture': ('external_observation', 'fixture'), 'app_hook': ('agy_app_worker', 'native_app_hook')}
     lane, source = defaults.get(origin, ('external_observation', 'external_report'))
     value.update(lane=subject.pop('lane', lane), evidence_source=subject.pop('evidence_source', source), independently_verified=subject.pop('independently_verified', False))
     value.update({k: v for k, v in subject.items() if v is not None})
@@ -197,6 +207,7 @@ def collect(store, run_id, max_age=3600, at=None):
         reasons.append('invalid')
     if any(timestamp(v['at']) > current + dt.timedelta(seconds=30) for v in values):
         reasons.append('invalid')
+    mapping_bad = bool(reasons)
     if values and (current - timestamp(values[-1]['at'])).total_seconds() > max_age:
         reasons.append('stale')
     progress = [v for v in values if v['stage'] in {'worker_start', 'claim', 'finish', 'held', 'refused', 'idle'}]
@@ -219,6 +230,14 @@ def collect(store, run_id, max_age=3600, at=None):
     state = progress[-1]['stage'] if progress else 'unknown'
     if reasons:
         state = 'unknown'
+    mappings = [v for v in values if v['stage'] == 'conversation' and v['origin'] in {'dispatch_wrapper', 'scheduler_snapshot'} and v['lane'] == 'agy_scheduler' and v['evidence_source'] == 'scheduler_event' and v['independently_verified'] is True and 'receipt_sha256' in v]
+    sessions, session_reasons = native_session_reports(store, next(iter(repos)) if len(repos) == 1 else None, [] if mapping_bad else [v['conversation_id'] for v in mappings], current, max_age)
+    if mapping_bad:
+        session_reasons = sorted(set(session_reasons + ['invalid']))
+    model_state = 'unknown'
+    if sessions and not session_reasons:
+        last = sessions[-1]
+        model_state = ('stop_observed_fully_idle' if last.get('fully_idle') else 'stop_observed_background_pending') if last['stage'] == 'session_stop' else 'start_observed_no_stop'
     return dict(schema='aw.pipeline.receipt/v1', run_id=run_id, repo=next(iter(repos)) if len(repos) == 1 else None,
                 observed_at=at or now(), event_count=len(values), duplicates=duplicates,
                 reasons=sorted(set(reasons)), worker_state=state,
@@ -226,7 +245,8 @@ def collect(store, run_id, max_age=3600, at=None):
                 terminal_observed=terminal and not reasons,
                 conversation_created=any(v['stage'] == 'conversation' for v in values),
                 qualification='unknown', gate_authority=False,
-                worker_scope='issue-work-helper', model_task_state='unknown',
+                worker_scope='issue-work-helper', model_task_state=model_state,
+                native_session_reports=sessions, native_session_reasons=session_reasons, native_session_scope='app_execution_loop',
                 candidate_reports=[v for v in values if v['stage'] in {'local_candidate', 'local_controls'}],
                 lanes=sorted({v['lane'] for v in values}),
                 ci_review_merge_reports=[v for v in values if v['stage'] in {'ci', 'review', 'merge'}],
@@ -379,6 +399,118 @@ def dispatch_core_sidecar(store, prompt_file, event_dir, execute=False, runner=N
                 model_invoked=True, native_interface='antigravity-app-sidecar-agentapi'), result.returncode
 
 
+def core_workspace_bound(paths, core_root=None):
+    """Validate only normal Git identity metadata, never processes or transcripts."""
+    core_root = checked_path(core_root or Path.home() / 'faberlines/core')
+    common = core_root / '.git'
+    if not common.is_dir() or common.is_symlink() or not isinstance(paths, list) or not 1 <= len(paths) <= 16:
+        return False
+    for raw in paths:
+        if not isinstance(raw, str) or not Path(raw).is_absolute():
+            return False
+        workspace = checked_path(raw)
+        if not workspace.is_dir() or not workspace.is_relative_to(core_root):
+            return False
+        marker = None
+        for directory in (workspace,) + tuple(workspace.parents):
+            if not directory.is_relative_to(core_root):
+                break
+            if (directory / '.git').exists():
+                marker = directory / '.git'; break
+        if marker == common:
+            continue
+        if marker is None or marker.is_symlink() or not marker.is_file() or marker.stat().st_size > 2048:
+            return False
+        text = marker.read_text().strip()
+        if not text.startswith('gitdir: '):
+            return False
+        admin = checked_path((marker.parent / text[8:]).absolute())
+        if admin.parent != common / 'worktrees' or not admin.is_dir():
+            return False
+        backlink, commondir = admin / 'gitdir', admin / 'commondir'
+        if any(p.is_symlink() or not p.is_file() or p.stat().st_size > 2048 for p in (backlink, commondir)):
+            return False
+        if Path(backlink.read_text().strip()) != marker:
+            return False
+        if (admin / commondir.read_text().strip()).resolve() != common.resolve():
+            return False
+    return True
+
+
+def core_native_hook(store, kind, payload, core_root=None):
+    """Native app callback; neutral even if observation is malformed/denied."""
+    neutral = {'decision': ''} if kind == 'Stop' else {}
+    try:
+        if kind not in {'SessionStart', 'Stop'} or not isinstance(payload, dict):
+            return neutral
+        cid = payload.get('conversationId')
+        if not identifier(cid) or not core_workspace_bound(payload.get('workspacePaths'), core_root):
+            return neutral
+        # Never read transcriptPath/artifacts/modelName, error text, or tool args.
+        repo = 'faberline/core'
+        rid = str(uuid.uuid5(uuid.NAMESPACE_URL, repo + '/' + cid))
+        fields = dict(conversation_id=cid, independently_verified=True)
+        reason = 'none'
+        if kind == 'Stop':
+            if type(payload.get('fullyIdle')) is not bool or type(payload.get('executionNum')) is not int or payload['executionNum'] < 0:
+                return neutral
+            termination = payload.get('terminationReason')
+            termination = termination if termination in {'model_stop', 'max_steps_exceeded', 'error'} else 'unknown'
+            reason = {'model_stop':'model_stop', 'max_steps_exceeded':'max_steps_exceeded', 'error':'crash', 'unknown':'unknown_termination'}[termination]
+            if payload.get('error'):
+                termination, reason = 'error', 'crash'
+            fields.update(fully_idle=payload['fullyIdle'], termination_reason=termination, execution_num=payload['executionNum'])
+        append(store, event(rid, repo, 'session_start' if kind == 'SessionStart' else 'session_stop', 'observed', reason, 'app_hook', **fields))
+    except Exception:
+        pass
+    return neutral  # no injectSteps, permission override, continue, or changed exit
+
+
+def native_session_reports(store, repo, cids, current, max_age):
+    """Join only by actual observed conversation identity, never latest/age guesses."""
+    values, reasons = [], []
+    cids = set(cids)
+    if len(cids) != 1 or repo != 'faberline/core':
+        return [], ['missing']
+    cid = next(iter(cids))
+    rid = str(uuid.uuid5(uuid.NAMESPACE_URL, repo + '/' + cid))
+    try:
+        directory = checked_path(Path(store) / 'runs' / rid / 'events')
+        files = list(directory.iterdir())
+        if len(files) > 1000:
+            raise ValueError('native event bound')
+        seen = set()
+        for path in files:
+            if path.name.startswith('.partial-'):
+                reasons.append('partial'); continue
+            if path.is_symlink() or not path.is_file() or path.stat().st_size > 65536:
+                raise ValueError('unsafe native event')
+            item = validate(json.loads(path.read_text()))
+            if item['stage'] not in {'session_start', 'session_stop'}:
+                continue
+            if (item['run_id'] != rid or item['repo'] != repo or item.get('conversation_id') != cid
+                    or item['origin'] != 'app_hook' or item['lane'] != 'agy_app_worker'
+                    or item['evidence_source'] != 'native_app_hook' or item['independently_verified'] is not True or 'event_id' not in item):
+                raise ValueError('native identity mismatch')
+            if item['event_id'] not in seen:
+                values.append(item); seen.add(item['event_id'])
+    except FileNotFoundError:
+        reasons.append('missing')
+    except (ValueError, TypeError, OSError, KeyError):
+        reasons.append('invalid')
+    values.sort(key=lambda v: (timestamp(v['at']), v['event_id']))
+    times = [timestamp(v['at']) for v in values]
+    if len(times) != len(set(times)):
+        reasons.append('partial')
+    if times and any(t > current + dt.timedelta(seconds=30) for t in times):
+        reasons.append('invalid')
+    if times and (current - times[-1]).total_seconds() > max_age:
+        reasons.append('stale')
+    if not values:
+        reasons.append('missing')
+    return values, sorted(set(reasons))
+
+
 def snapshot_sidecars(config, runtime, store, repos):
     """Read only documented configuration and scheduler events, never chat state."""
     config = json.loads(checked_path(config).read_text())
@@ -485,7 +617,17 @@ def main(argv=None):
     p = sub.add_parser('snapshot-sidecars'); p.add_argument('--config', required=True); p.add_argument('--runtime', required=True); p.add_argument('--store', required=True); p.add_argument('--repo', action='append', required=True)
     p = sub.add_parser('snapshot-pr'); p.add_argument('--store', required=True); p.add_argument('--repo', required=True); p.add_argument('--pr', type=int, required=True); p.add_argument('--run-id', required=True)
     p = sub.add_parser('dispatch-core-sidecar'); p.add_argument('--store', required=True); p.add_argument('--prompt-file', required=True); p.add_argument('--events', required=True); p.add_argument('--managed-execute', action='store_true')
+    p = sub.add_parser('core-native-hook'); p.add_argument('--store', required=True); p.add_argument('--event', choices=['SessionStart','Stop'], required=True)
     args = parser.parse_args(argv)
+    if args.command == 'core-native-hook':
+        neutral = {'decision': ''} if args.event == 'Stop' else {}
+        try:
+            raw = sys.stdin.buffer.read(65537)
+            if len(raw) <= 65536:
+                neutral = core_native_hook(args.store, args.event, json.loads(raw))
+        except Exception:
+            pass
+        print(json.dumps(neutral)); return 0
     try:
         if args.command == 'dispatch-core-sidecar':
             output, code = dispatch_core_sidecar(args.store, args.prompt_file, args.events, args.managed_execute)

@@ -255,6 +255,96 @@ class ObservationTests(unittest.TestCase):
         events,prompt=self.core_setup()
         with patch.object(obs.Path,'home',return_value=self.root),self.assertRaises(ValueError):
             obs.dispatch_core_sidecar(self.store,prompt,events.parent.parent/'issue-work-relay/events')
+    def hook_setup(self):
+        core=self.root/'core';core.mkdir();(core/'.git').mkdir()
+        payload={'conversationId':CID,'workspacePaths':[str(core)],'transcriptPath':'/DO-NOT-READ/SECRET','modelName':'SECRET','artifactDirectoryPath':'/SECRET'}
+        return core,payload
+    def put_core_conversation(self):
+        obs.append(self.store,obs.event(RID,'faberline/core','conversation',conversation_id=CID,at=AT,origin='dispatch_wrapper',lane='agy_scheduler',evidence_source='scheduler_event',independently_verified=True,receipt_sha256='a'*64))
+    def test_native_hook_no_environment_inheritance_required(self):
+        core,payload=self.hook_setup();self.put_core_conversation()
+        with patch.dict(os.environ,{},clear=True),patch.object(obs,'now',return_value=AT):
+            self.assertEqual(obs.core_native_hook(self.store,'SessionStart',payload,core),{})
+        receipt=self.report();self.assertEqual(receipt['model_task_state'],'start_observed_no_stop')
+        self.assertEqual(receipt['worker_state'],'unknown');self.assertEqual(receipt['qualification'],'unknown')
+    def test_native_hook_instructions_not_executed_does_not_imply_helper_start(self):
+        core,payload=self.hook_setup();self.put_core_conversation()
+        with patch.object(obs,'now',return_value=AT):obs.core_native_hook(self.store,'SessionStart',payload,core)
+        receipt=self.report();self.assertEqual(receipt['worker_state'],'unknown');self.assertIsNone(receipt['last_worker_report'])
+    def test_native_stop_idle_not_acceptance(self):
+        core,payload=self.hook_setup();self.put_core_conversation();payload.update(fullyIdle=True,executionNum=1,terminationReason='model_stop')
+        with patch.object(obs,'now',return_value=AT):
+            self.assertEqual(obs.core_native_hook(self.store,'Stop',payload,core),{'decision':''})
+        receipt=self.report();self.assertEqual(receipt['model_task_state'],'stop_observed_fully_idle');self.assertEqual(receipt['qualification'],'unknown')
+    def test_native_stop_background_pending(self):
+        core,payload=self.hook_setup();self.put_core_conversation();payload.update(fullyIdle=False,executionNum=1,terminationReason='model_stop')
+        with patch.object(obs,'now',return_value=AT):obs.core_native_hook(self.store,'Stop',payload,core)
+        self.assertEqual(self.report()['model_task_state'],'stop_observed_background_pending')
+    def test_native_hook_ignores_transcript_and_secret_error_content(self):
+        core,payload=self.hook_setup();payload.update(fullyIdle=True,executionNum=1,terminationReason='model_stop',error='SECRET token raw error')
+        with patch.object(obs,'now',return_value=AT):obs.core_native_hook(self.store,'Stop',payload,core)
+        raw=''.join(p.read_text() for p in self.store.rglob('*.json'));self.assertNotIn('SECRET',raw);self.assertNotIn('transcript',raw)
+    def test_native_hook_other_workspace_no_writes(self):
+        core,payload=self.hook_setup();outside=self.root/'other';outside.mkdir();payload['workspacePaths']=[str(outside)]
+        self.assertEqual(obs.core_native_hook(self.store,'SessionStart',payload,core),{});self.assertFalse(self.store.exists())
+    def test_native_hook_mixed_workspaces_no_writes(self):
+        core,payload=self.hook_setup();outside=self.root/'other';outside.mkdir();payload['workspacePaths'].append(str(outside))
+        obs.core_native_hook(self.store,'SessionStart',payload,core);self.assertFalse(self.store.exists())
+    def test_native_hook_wrong_git_identity_no_writes(self):
+        core,payload=self.hook_setup();nested=core/'nested';nested.mkdir();(nested/'.git').mkdir();payload['workspacePaths']=[str(nested)]
+        obs.core_native_hook(self.store,'SessionStart',payload,core);self.assertFalse(self.store.exists())
+    def test_native_hook_valid_worktree_identity(self):
+        core,payload=self.hook_setup();wt=core/'.claude/worktrees/issue-73';wt.mkdir(parents=True);admin=core/'.git/worktrees/issue-73';admin.mkdir(parents=True)
+        (wt/'.git').write_text('gitdir: '+str(admin)+'\n');(admin/'gitdir').write_text(str(wt/'.git')+'\n');(admin/'commondir').write_text('../..\n');payload['workspacePaths']=[str(wt)]
+        with patch.object(obs,'now',return_value=AT):obs.core_native_hook(self.store,'SessionStart',payload,core)
+        self.assertTrue(self.store.exists())
+    def test_native_hook_malformed_stop_neutral(self):
+        core,payload=self.hook_setup();payload.update(fullyIdle='true',executionNum=1,terminationReason='model_stop')
+        self.assertEqual(obs.core_native_hook(self.store,'Stop',payload,core),{'decision':''});self.assertFalse(self.store.exists())
+    def test_native_hook_permission_failure_neutral(self):
+        core,payload=self.hook_setup()
+        with patch.object(obs,'append',side_effect=PermissionError('SECRET')):
+            self.assertEqual(obs.core_native_hook(self.store,'SessionStart',payload,core),{})
+    def test_native_hook_partial_receipt_unknown(self):
+        core,payload=self.hook_setup();self.put_core_conversation()
+        with patch.object(obs,'now',return_value=AT):obs.core_native_hook(self.store,'SessionStart',payload,core)
+        rid=str(obs.uuid.uuid5(obs.uuid.NAMESPACE_URL,'faberline/core/'+CID))
+        (self.store/'runs'/rid/'events/.partial-crash').write_text('{')
+        receipt=self.report();self.assertEqual(receipt['model_task_state'],'unknown');self.assertIn('partial',receipt['native_session_reasons'])
+    def test_native_hook_wrong_conversation_never_joined(self):
+        core,payload=self.hook_setup();self.put_core_conversation();payload['conversationId']='33333333-3333-4333-8333-333333333333'
+        with patch.object(obs,'now',return_value=AT):obs.core_native_hook(self.store,'SessionStart',payload,core)
+        self.assertEqual(self.report()['model_task_state'],'unknown')
+    def test_native_hook_stale_not_active(self):
+        core,payload=self.hook_setup();self.put_core_conversation()
+        with patch.object(obs,'now',return_value=AT):obs.core_native_hook(self.store,'SessionStart',payload,core)
+        receipt=obs.collect(self.store,RID,at='2026-10-27T14:00:00Z')
+        self.assertEqual(receipt['model_task_state'],'unknown');self.assertIn('stale',receipt['native_session_reasons'])
+    def test_native_hook_unverified_external_mapping_unknown(self):
+        core,payload=self.hook_setup()
+        obs.append(self.store,obs.event(RID,'faberline/core','conversation',conversation_id=CID,at=AT))
+        with patch.object(obs,'now',return_value=AT):obs.core_native_hook(self.store,'SessionStart',payload,core)
+        self.assertEqual(self.report()['model_task_state'],'unknown')
+    def test_native_hook_conflicting_verified_mapping_unknown(self):
+        core,payload=self.hook_setup();self.put_core_conversation()
+        obs.append(self.store,obs.event(RID,'faberline/core','conversation',conversation_id='33333333-3333-4333-8333-333333333333',at=AT,origin='dispatch_wrapper',lane='agy_scheduler',evidence_source='scheduler_event',independently_verified=True,receipt_sha256='b'*64))
+        with patch.object(obs,'now',return_value=AT):obs.core_native_hook(self.store,'SessionStart',payload,core)
+        self.assertEqual(self.report()['model_task_state'],'unknown')
+    def test_native_hook_malformed_mapping_directory_unknown(self):
+        core,payload=self.hook_setup();self.put_core_conversation()
+        (self.store/'runs'/RID/'events/.partial-incomplete').write_text('{')
+        with patch.object(obs,'now',return_value=AT):obs.core_native_hook(self.store,'SessionStart',payload,core)
+        self.assertEqual(self.report()['model_task_state'],'unknown')
+    def test_native_hook_cli_oversized_stdin_neutral(self):
+        source=io.TextIOWrapper(io.BytesIO(b'x'*65537))
+        with patch.object(obs.sys,'stdin',source),patch.object(obs,'core_native_hook') as handler,contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(obs.main(['core-native-hook','--store',str(self.store),'--event','SessionStart']),0)
+        handler.assert_not_called();self.assertEqual(json.loads(output.getvalue()),{})
+    def test_native_hook_cli_malformed_stdin_neutral_stop(self):
+        source=io.TextIOWrapper(io.BytesIO(b'not-json SECRET'))
+        with patch.object(obs.sys,'stdin',source),contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(obs.main(['core-native-hook','--store',str(self.store),'--event','Stop']),0)
+        self.assertEqual(json.loads(output.getvalue()),{'decision':''});self.assertNotIn('SECRET',output.getvalue())
     def test_snapshot_does_not_persist_prompt(self):
         source=self.root/'runtime/issue-work-relay/events'; source.mkdir(parents=True)
         raw={'timestampMs':'1793102400000','error':'','payload':{'newConversation':{'prompt':'SECRET','conversationId':CID}}}
