@@ -14,13 +14,24 @@ import uuid
 
 SCHEMA = 'aw.pipeline.event/v1'
 REPOS = {'faberline/' + x for x in ('core', 'lumen', 'keep', 'tape', 'defer', 'relay', 'mamba', 'som', 'aw')}
-STAGES = {'session_start', 'session_stop', 'local_candidate', 'local_controls', 'source_read', 'scheduler', 'dispatch', 'conversation', 'worker_start', 'claim', 'finish', 'held', 'refused', 'idle', 'worker_exit', 'service', 'ci', 'review', 'merge'}
+STAGES = {'tool_activity', 'session_start', 'session_stop', 'local_candidate', 'local_controls', 'source_read', 'scheduler', 'dispatch', 'conversation', 'worker_start', 'claim', 'finish', 'held', 'refused', 'idle', 'worker_exit', 'service', 'ci', 'review', 'merge'}
 OUTCOMES = {'observed', 'started', 'pass', 'fail', 'pending', 'unknown', 'idle', 'busy', 'held', 'refused', 'submitted'}
 REASONS = {'none', 'missing', 'stale', 'partial', 'crash', 'invalid', 'network', 'permission_denied', 'helper_missing', 'guard_busy', 'owner_busy', 'handoff_unverified', 'scope_hold', 'dependency_hold', 'no_work', 'worker_refused', 'worker_reported_block', 'ci_failed', 'ci_pending', 'not_run', 'service_unavailable', 'quota_exceeded', 'unschedulable', 'deadline', 'product_not_started', 'head_mismatch', 'read_unavailable', 'model_stop', 'max_steps_exceeded', 'unknown_termination'}
 ORIGINS = {'dispatch_wrapper', 'worker_hook', 'external_report', 'scheduler_snapshot', 'github_snapshot', 'app_hook', 'fixture'}
-KEYS = {'schema', 'event_id', 'run_id', 'repo', 'at', 'stage', 'outcome', 'reason', 'origin', 'conversation_id', 'task_id', 'issue', 'pr', 'head', 'evidence', 'exit_code', 'receipt_sha256', 'lane', 'evidence_source', 'independently_verified', 'controls_count', 'target_repo', 'fully_idle', 'termination_reason', 'execution_num'}
+KEYS = {'schema', 'event_id', 'run_id', 'repo', 'at', 'stage', 'outcome', 'reason', 'origin', 'conversation_id', 'task_id', 'issue', 'pr', 'head', 'evidence', 'exit_code', 'receipt_sha256', 'lane', 'evidence_source', 'independently_verified', 'controls_count', 'target_repo', 'fully_idle', 'termination_reason', 'execution_num', 'step_idx', 'tool_class', 'tool_error', 'activity_count'}
 LANES = {'agy_app_worker', 'agy_scheduler', 'agy_worker_helper', 'native_codex_worker', 'github', 'external_observation'}
 SOURCES = {'native_app_hook', 'scheduler_event', 'helper_receipt', 'native_task_receipt', 'parent_attestation', 'github_api', 'artifact_triage', 'fixture', 'external_report'}
+# Fixed categories only. Raw or unrecognized tool names are never persisted.
+TOOL_CLASSES = {
+    **{name: 'read' for name in ('view_file', 'list_dir', 'find_by_name', 'grep_search', 'search_web', 'read_url_content')},
+    **{name: 'file_write' for name in ('write_to_file', 'replace_file_content', 'multi_replace_file_content')},
+    'run_command': 'command', 'manage_task': 'task_control', 'schedule': 'scheduling',
+    **{name: 'coordination' for name in ('invoke_subagent', 'define_subagent', 'send_message', 'manage_subagents')},
+    **{name: 'permission' for name in ('list_permissions', 'ask_permission')},
+    **{name: 'interaction' for name in ('ask_question', 'generate_image')},
+}
+TOOL_CLASS_VALUES = set(TOOL_CLASSES.values()) | {'other'}
+
 UUID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\Z')
 HEX = re.compile(r'[0-9a-f]{40}\Z')
 
@@ -66,6 +77,16 @@ def validate(event):
     timestamp(event['at'])
     if event.get('lane') not in LANES or event.get('evidence_source') not in SOURCES or type(event.get('independently_verified')) is not bool:
         raise ValueError('explicit provenance required')
+    if 'step_idx' in event and (type(event['step_idx']) is not int or not 0 <= event['step_idx'] <= 1000000000):
+        raise ValueError('step index')
+    if 'tool_class' in event and event['tool_class'] not in TOOL_CLASS_VALUES:
+        raise ValueError('fixed tool category')
+    if 'tool_error' in event and type(event['tool_error']) is not bool:
+        raise ValueError('tool error boolean')
+    if 'activity_count' in event and (type(event['activity_count']) is not int or event['activity_count'] != 1):
+        raise ValueError('one observation per callback')
+    if event['stage'] == 'tool_activity' and not {'conversation_id', 'step_idx', 'tool_class', 'tool_error', 'activity_count'} <= event.keys():
+        raise ValueError('tool metadata fields required')
     if 'fully_idle' in event and type(event['fully_idle']) is not bool:
         raise ValueError('fully idle boolean required')
     if 'execution_num' in event and (type(event['execution_num']) is not int or event['execution_num'] < 0):
@@ -234,6 +255,10 @@ def collect(store, run_id, max_age=3600, at=None):
     sessions, session_reasons = native_session_reports(store, next(iter(repos)) if len(repos) == 1 else None, [] if mapping_bad else [v['conversation_id'] for v in mappings], current, max_age)
     if mapping_bad:
         session_reasons = sorted(set(session_reasons + ['invalid']))
+    tool_values, tool_reasons = native_session_reports(store, next(iter(repos)) if len(repos) == 1 else None, [] if mapping_bad else [v['conversation_id'] for v in mappings], current, max_age, stages={'tool_activity'})
+    if mapping_bad:
+        tool_reasons = sorted(set(tool_reasons + ['invalid']))
+    tool_activity = summarize_tool_activity(tool_values, tool_reasons)
     model_state = 'unknown'
     if sessions and not session_reasons:
         last = sessions[-1]
@@ -246,7 +271,7 @@ def collect(store, run_id, max_age=3600, at=None):
                 conversation_created=any(v['stage'] == 'conversation' for v in values),
                 qualification='unknown', gate_authority=False,
                 worker_scope='issue-work-helper', model_task_state=model_state,
-                native_session_reports=sessions, native_session_reasons=session_reasons, native_session_scope='app_execution_loop',
+                native_session_reports=sessions, native_session_reasons=session_reasons, tool_activity=tool_activity, native_session_scope='app_execution_loop',
                 candidate_reports=[v for v in values if v['stage'] in {'local_candidate', 'local_controls'}],
                 lanes=sorted({v['lane'] for v in values}),
                 ci_review_merge_reports=[v for v in values if v['stage'] in {'ci', 'review', 'merge'}],
@@ -441,16 +466,26 @@ def core_native_hook(store, kind, payload, core_root=None):
     """Native app callback; neutral even if observation is malformed/denied."""
     neutral = {'decision': ''} if kind == 'Stop' else {}
     try:
-        if kind not in {'SessionStart', 'Stop'} or not isinstance(payload, dict):
+        if kind not in {'SessionStart', 'Stop', 'PostToolUse'} or not isinstance(payload, dict):
             return neutral
         cid = payload.get('conversationId')
         if not identifier(cid) or not core_workspace_bound(payload.get('workspacePaths'), core_root):
             return neutral
-        # Never read transcriptPath/artifacts/modelName, error text, or tool args.
+        # JSON stdin has already been received/parsed. Never inspect args,
+        # transcript/artifacts/modelName, command text or error contents here.
         repo = 'faberline/core'
         rid = str(uuid.uuid5(uuid.NAMESPACE_URL, repo + '/' + cid))
         fields = dict(conversation_id=cid, independently_verified=True)
         reason = 'none'
+        if kind == 'PostToolUse':
+            call = payload.get('toolCall')
+            step = payload.get('stepIdx')
+            if not isinstance(call, dict) or type(step) is not int or not 0 <= step <= 1000000000:
+                return neutral
+            name = call.get('name')
+            if not isinstance(name, str) or len(name) > 128 or ('error' in payload and not isinstance(payload['error'], str)):
+                return neutral
+            fields.update(step_idx=step, tool_class=TOOL_CLASSES.get(name, 'other'), tool_error=bool(payload.get('error', '')), activity_count=1)
         if kind == 'Stop':
             if type(payload.get('fullyIdle')) is not bool or type(payload.get('executionNum')) is not int or payload['executionNum'] < 0:
                 return neutral
@@ -460,15 +495,18 @@ def core_native_hook(store, kind, payload, core_root=None):
             if payload.get('error'):
                 termination, reason = 'error', 'crash'
             fields.update(fully_idle=payload['fullyIdle'], termination_reason=termination, execution_num=payload['executionNum'])
-        append(store, event(rid, repo, 'session_start' if kind == 'SessionStart' else 'session_stop', 'observed', reason, 'app_hook', **fields))
+        append(store, event(rid, repo, {'SessionStart':'session_start', 'Stop':'session_stop', 'PostToolUse':'tool_activity'}[kind], 'observed', reason, 'app_hook', **fields))
     except Exception:
         pass
     return neutral  # no injectSteps, permission override, continue, or changed exit
 
 
-def native_session_reports(store, repo, cids, current, max_age):
+def native_session_reports(store, repo, cids, current, max_age, stages=None):
     """Join only by actual observed conversation identity, never latest/age guesses."""
     values, reasons = [], []
+    stages = stages or {'session_start', 'session_stop'}
+    if not stages <= {'session_start', 'session_stop', 'tool_activity'}:
+        raise ValueError('native stage selection')
     cids = set(cids)
     if len(cids) != 1 or repo != 'faberline/core':
         return [], ['missing']
@@ -486,7 +524,7 @@ def native_session_reports(store, repo, cids, current, max_age):
             if path.is_symlink() or not path.is_file() or path.stat().st_size > 65536:
                 raise ValueError('unsafe native event')
             item = validate(json.loads(path.read_text()))
-            if item['stage'] not in {'session_start', 'session_stop'}:
+            if item['stage'] not in stages:
                 continue
             if (item['run_id'] != rid or item['repo'] != repo or item.get('conversation_id') != cid
                     or item['origin'] != 'app_hook' or item['lane'] != 'agy_app_worker'
@@ -509,6 +547,36 @@ def native_session_reports(store, repo, cids, current, max_age):
     if not values:
         reasons.append('missing')
     return values, sorted(set(reasons))
+
+
+def summarize_tool_activity(values, reasons):
+    """Deduplicate metadata only; no command or helper/test inference."""
+    by_step, duplicates = {}, 0
+    try:
+        for value in values:
+            validate(value)
+            if (value['stage'] != 'tool_activity' or value['origin'] != 'app_hook'
+                    or value['lane'] != 'agy_app_worker' or value['evidence_source'] != 'native_app_hook'
+                    or value['independently_verified'] is not True):
+                raise ValueError('unverified activity source')
+            key = (value['conversation_id'], value['step_idx'])
+            item = (value['tool_class'], value['tool_error'])
+            if key in by_step:
+                if by_step[key] != item:
+                    raise ValueError('conflicting activity metadata')
+                duplicates += 1
+            by_step[key] = item
+    except (ValueError, TypeError, KeyError):
+        reasons = list(reasons) + ['invalid']
+    if not values:
+        reasons = list(reasons) + ['missing']
+    unknown = bool(reasons)
+    return dict(state='unknown' if unknown else 'observed',
+                activity_count=None if unknown else len(by_step),
+                error_count=None if unknown else sum(error for _, error in by_step.values()),
+                class_counts={} if unknown else {name:sum(kind == name for kind, _ in by_step.values()) for name in sorted(TOOL_CLASS_VALUES) if any(kind == name for kind, _ in by_step.values())},
+                duplicate_callbacks=duplicates, reasons=sorted(set(reasons)),
+                helper_invocation='unknown', qualification='unknown', coverage='observed_callbacks_only')
 
 
 def snapshot_sidecars(config, runtime, store, repos):
@@ -617,7 +685,7 @@ def main(argv=None):
     p = sub.add_parser('snapshot-sidecars'); p.add_argument('--config', required=True); p.add_argument('--runtime', required=True); p.add_argument('--store', required=True); p.add_argument('--repo', action='append', required=True)
     p = sub.add_parser('snapshot-pr'); p.add_argument('--store', required=True); p.add_argument('--repo', required=True); p.add_argument('--pr', type=int, required=True); p.add_argument('--run-id', required=True)
     p = sub.add_parser('dispatch-core-sidecar'); p.add_argument('--store', required=True); p.add_argument('--prompt-file', required=True); p.add_argument('--events', required=True); p.add_argument('--managed-execute', action='store_true')
-    p = sub.add_parser('core-native-hook'); p.add_argument('--store', required=True); p.add_argument('--event', choices=['SessionStart','Stop'], required=True)
+    p = sub.add_parser('core-native-hook'); p.add_argument('--store', required=True); p.add_argument('--event', choices=['SessionStart','Stop','PostToolUse'], required=True)
     args = parser.parse_args(argv)
     if args.command == 'core-native-hook':
         neutral = {'decision': ''} if args.event == 'Stop' else {}

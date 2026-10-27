@@ -345,6 +345,109 @@ class ObservationTests(unittest.TestCase):
         with patch.object(obs.sys,'stdin',source),contextlib.redirect_stdout(io.StringIO()) as output:
             self.assertEqual(obs.main(['core-native-hook','--store',str(self.store),'--event','Stop']),0)
         self.assertEqual(json.loads(output.getvalue()),{'decision':''});self.assertNotIn('SECRET',output.getvalue())
+    def post_tool_payload(self,name='run_command',step=1,error=''):
+        core,payload=self.hook_setup()
+        payload.update(toolCall={'name':name,'args':{'CommandLine':'HARMLESS_COMMAND_SENTINEL','CodeContent':'HARMLESS_CONTENT_SENTINEL','unusedNested':{'value':'HARMLESS_UNUSED_SENTINEL'}}},stepIdx=step,error=error)
+        return core,payload
+    def read_tool_events(self):
+        return [json.loads(p.read_text()) for p in self.store.rglob('*.json') if json.loads(p.read_text()).get('stage')=='tool_activity']
+    def test_offline_posttool_minimal_fields_not_contents(self):
+        core,payload=self.post_tool_payload(error='HARMLESS_ERROR_SENTINEL')
+        with patch.object(obs,'now',return_value=AT):self.assertEqual(obs.core_native_hook(self.store,'PostToolUse',payload,core),{})
+        values=self.read_tool_events();self.assertEqual(len(values),1)
+        v=values[0];self.assertEqual((v['conversation_id'],v['step_idx'],v['tool_class'],v['activity_count'],v['tool_error']),(CID,1,'command',1,True))
+        raw=''.join(p.read_text() for p in self.store.rglob('*.json'))
+        for text in ('SENTINEL','CommandLine','CodeContent','toolCall','transcriptPath','args'):
+            self.assertNotIn(text,raw)
+    def test_offline_posttool_does_not_lookup_args(self):
+        core,payload=self.post_tool_payload()
+        class GuardedCall(dict):
+            def get(self,key,*default):
+                if key=='args':raise AssertionError('args accessed')
+                return super().get(key,*default)
+            def __getitem__(self,key):
+                if key=='args':raise AssertionError('args accessed')
+                return super().__getitem__(key)
+        payload['toolCall']=GuardedCall(payload['toolCall'])
+        with patch.object(obs,'now',return_value=AT):obs.core_native_hook(self.store,'PostToolUse',payload,core)
+        self.assertEqual(len(self.read_tool_events()),1)
+    def test_offline_posttool_unknown_name_fixed_other(self):
+        core,payload=self.post_tool_payload(name='HARMLESS_UNKNOWN_NAME_SENTINEL')
+        with patch.object(obs,'now',return_value=AT):obs.core_native_hook(self.store,'PostToolUse',payload,core)
+        self.assertEqual(self.read_tool_events()[0]['tool_class'],'other')
+        self.assertNotIn('SENTINEL',''.join(p.read_text() for p in self.store.rglob('*.json')))
+    def test_offline_posttool_allowlist_categories(self):
+        for name,category in obs.TOOL_CLASSES.items():
+            self.assertIn(category,obs.TOOL_CLASS_VALUES)
+        self.assertEqual(obs.TOOL_CLASSES['manage_task'],'task_control')
+        self.assertEqual(obs.TOOL_CLASSES['view_file'],'read');self.assertEqual(obs.TOOL_CLASSES['write_to_file'],'file_write')
+    def test_offline_posttool_bad_step_neutral(self):
+        core,payload=self.post_tool_payload()
+        for step in (True,-1,1000000001,'1',None):
+            payload['stepIdx']=step;self.assertEqual(obs.core_native_hook(self.store,'PostToolUse',payload,core),{})
+        self.assertFalse(self.store.exists())
+    def test_offline_posttool_bad_name_or_shape_neutral(self):
+        core,payload=self.post_tool_payload()
+        for call in (None,[],{'name':None},{'name':['run_command']},{'name':'x'*129}):
+            payload['toolCall']=call;self.assertEqual(obs.core_native_hook(self.store,'PostToolUse',payload,core),{})
+        self.assertFalse(self.store.exists())
+    def test_offline_posttool_bad_error_type_neutral(self):
+        core,payload=self.post_tool_payload();payload['error']={'unused':'HARMLESS_SENTINEL'}
+        self.assertEqual(obs.core_native_hook(self.store,'PostToolUse',payload,core),{});self.assertFalse(self.store.exists())
+    def test_offline_posttool_wrong_workspace_no_record(self):
+        core,payload=self.post_tool_payload();other=self.root/'other';other.mkdir();payload['workspacePaths']=[str(other)]
+        obs.core_native_hook(self.store,'PostToolUse',payload,core);self.assertFalse(self.store.exists())
+    def test_offline_posttool_write_denied_neutral(self):
+        core,payload=self.post_tool_payload()
+        with patch.object(obs,'append',side_effect=PermissionError('HARMLESS_SENTINEL')):
+            self.assertEqual(obs.core_native_hook(self.store,'PostToolUse',payload,core),{})
+    def test_offline_posttool_count_no_helper_or_CI_inference(self):
+        core,payload=self.post_tool_payload();self.put_core_conversation()
+        with patch.object(obs,'now',return_value=AT):obs.core_native_hook(self.store,'PostToolUse',payload,core)
+        r=self.report();self.assertEqual(r['tool_activity']['activity_count'],1);self.assertEqual(r['tool_activity']['class_counts'],{'command':1})
+        self.assertEqual(r['tool_activity']['helper_invocation'],'unknown');self.assertEqual(r['worker_state'],'unknown');self.assertEqual(r['model_task_state'],'unknown');self.assertEqual(r['qualification'],'unknown')
+    def test_offline_posttool_dedup_steps(self):
+        core,payload=self.post_tool_payload()
+        with patch.object(obs,'now',return_value=AT):obs.core_native_hook(self.store,'PostToolUse',payload,core)
+        first=self.read_tool_events()[0];second=dict(first);second.pop('event_id');second['at']='2026-10-27T12:00:01Z';second['event_id']=obs.hashlib.sha256(obs.canonical(second)).hexdigest()
+        result=obs.summarize_tool_activity([first,second],[])
+        self.assertEqual(result['activity_count'],1);self.assertEqual(result['duplicate_callbacks'],1)
+    def test_offline_posttool_conflict_is_unknown(self):
+        core,payload=self.post_tool_payload()
+        with patch.object(obs,'now',return_value=AT):obs.core_native_hook(self.store,'PostToolUse',payload,core)
+        first=self.read_tool_events()[0];other=dict(first);other.pop('event_id');other['tool_error']=True;other['event_id']=obs.hashlib.sha256(obs.canonical(other)).hexdigest()
+        result=obs.summarize_tool_activity([first,other],[]);self.assertEqual(result['state'],'unknown');self.assertIsNone(result['activity_count'])
+    def test_offline_posttool_unverified_source_unknown(self):
+        core,payload=self.post_tool_payload()
+        with patch.object(obs,'now',return_value=AT):obs.core_native_hook(self.store,'PostToolUse',payload,core)
+        first=self.read_tool_events()[0];first.pop('event_id');first['origin']='external_report';first['independently_verified']=False
+        self.assertEqual(obs.summarize_tool_activity([first],[])['state'],'unknown')
+    def test_offline_posttool_missing_is_unknown_not_zero(self):
+        result=obs.summarize_tool_activity([],['missing']);self.assertEqual(result['state'],'unknown');self.assertIsNone(result['activity_count'])
+    def test_offline_posttool_schema_rejects_extra_contents_and_inflated_count(self):
+        kwargs=dict(conversation_id=CID,step_idx=1,tool_class='command',tool_error=False,activity_count=1)
+        for extra in ({'command':'HARMLESS_SENTINEL'},{'args':{}},{'activity_count':2},{'tool_error':'false'},{'tool_class':'HARMLESS_SENTINEL'}):
+            with self.subTest(extra=extra),self.assertRaises(ValueError):obs.event(RID,REPO,'tool_activity',**dict(kwargs,**extra))
+    def test_offline_posttool_no_permission_or_execution_outputs(self):
+        core,payload=self.post_tool_payload()
+        result=obs.core_native_hook(self.store,'PostToolUse',payload,core)
+        self.assertEqual(result,{});self.assertFalse(any(k in result for k in ('decision','overwrite','injectSteps','permissionOverrides','terminationBehavior')))
+    def test_offline_posttool_stale_count_unknown(self):
+        core,payload=self.post_tool_payload();self.put_core_conversation()
+        with patch.object(obs,'now',return_value=AT):obs.core_native_hook(self.store,'PostToolUse',payload,core)
+        result=obs.collect(self.store,RID,at='2026-10-27T14:00:00Z')['tool_activity']
+        self.assertEqual(result['state'],'unknown');self.assertIsNone(result['activity_count']);self.assertIn('stale',result['reasons'])
+    def test_offline_posttool_partial_count_unknown(self):
+        core,payload=self.post_tool_payload();self.put_core_conversation()
+        with patch.object(obs,'now',return_value=AT):obs.core_native_hook(self.store,'PostToolUse',payload,core)
+        rid=str(obs.uuid.uuid5(obs.uuid.NAMESPACE_URL,'faberline/core/'+CID))
+        (self.store/'runs'/rid/'events/.partial-observation').write_text('{')
+        result=self.report()['tool_activity'];self.assertEqual(result['state'],'unknown');self.assertIn('partial',result['reasons'])
+    def test_offline_posttool_cli_bad_stdin_neutral(self):
+        source=io.TextIOWrapper(io.BytesIO(b'HARMLESS_SENTINEL_NOT_JSON'))
+        with patch.object(obs.sys,'stdin',source),contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(obs.main(['core-native-hook','--store',str(self.store),'--event','PostToolUse']),0)
+        self.assertEqual(json.loads(output.getvalue()),{});self.assertNotIn('SENTINEL',output.getvalue());self.assertFalse(self.store.exists())
     def test_snapshot_does_not_persist_prompt(self):
         source=self.root/'runtime/issue-work-relay/events'; source.mkdir(parents=True)
         raw={'timestampMs':'1793102400000','error':'','payload':{'newConversation':{'prompt':'SECRET','conversationId':CID}}}

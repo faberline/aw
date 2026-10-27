@@ -286,3 +286,50 @@ product commits. Existing global hooks and other projects are unchanged. Rollbac
 removes only the hash-matched Core hook and restores the backed-up exclude and
 observer; receipts remain. The staged native-hook rollback precedes the earlier
 Core dispatcher rollback if the entire pilot is reverted.
+
+
+## Unapproved offline PostToolUse candidate
+
+This section describes prepared code, **not an installed hook**. The running Core
+pilot remains the SessionStart/Stop version; do not add a PostToolUse entry until
+explicit pilot authorization and normal review of the candidate.
+
+Official PostToolUse stdin includes full tool arguments and optional raw error
+text. The API documents no source-field projection. This candidate's bounded
+JSON parser therefore receives and materializes that payload in memory. Business
+logic never looks up `toolCall.args`, command contents, transcript/artifact paths,
+or unknown nested fields. It extracts a fixed tool-name class, CID, nonnegative
+step index, one-callback count and a boolean indicating nonempty tool error.
+It retains none of the raw strings. **Output minimization is not zero reception
+or zero memory contact.** If even transient receipt of raw args is disallowed,
+this hook cannot satisfy that policy and must remain uninstalled.
+
+Fixed classes are read, file_write, command, task_control, scheduling,
+coordination, permission, interaction and other. Unknown names become other,
+not arbitrary persisted text. Every callback count is exactly one; aggregate
+counts deduplicate CID/step pairs. Conflicting metadata, partial/stale/unverified
+sources and missing records stay unknown. Counts describe observed callbacks,
+not complete tool coverage. They never establish helper invocation, command
+process completion, tests passing or product acceptance. Async tasks and absent
+correlation remain separate uncertainties.
+
+The handler returns `{}`/exit 0 for malformed input, observation write failures
+and oversized stdin. It emits no permission decision, overwrite, injected step,
+continuation or retry. Synthetic tests use harmless sentinel contents only and
+exercise no real tool payload, transcript, model or cloud test.
+
+Pending deployment would upgrade only the observer to the approved candidate,
+then add one PostToolUse matcher under the existing Core-local observation hook.
+Keep current SessionStart/Stop, dispatcher, cron/project/model, global hooks and
+all seven other repositories unchanged. Before any write, back up and compare
+fresh exact observer and Core hook bytes; stop on drift. Roll back just the
+hash-matched candidate observer and added PostToolUse entry to their saved base;
+retain Start/Stop, all receipts, worktrees, guards and leases. No deployment,
+configuration write or real input capture was performed for this preparation.
+
+A strict no-raw-input alternative is invocation-number metadata from
+PreInvocation/PostInvocation. That measures model activity, not tool activity or
+which helper was executed. Neither option closes the helper-call uncertainty by
+itself. A separately authorized explicit helper-entry wrapper could report its
+own execution; absence of that wrapper receipt would still not prove no helper
+ran by another path.
