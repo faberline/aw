@@ -78,6 +78,8 @@ Another exception: G76 (below) lets you set `p1` and add `expedite` on an open i
 The routine prompt must list the G76 label writes; without them, G76 does not run, and the label change goes to the desk.
 Another exception: G77 (below) lets you edit the `Waits for:` line of an issue whose prerequisite was closed by a split.
 The routine prompt must list the G77 write; without it, G77 does not run, and the new line goes to the desk.
+Another exception: G78 (below) lets you add `stage:spec`, `agent:claude` and `p1` to the one issue that you open for merged fixes of user reports that no release holds.
+The routine prompt must list the G78 label writes; without them, the issue has no labels and the label change goes to the desk.
 G74 (an answered decision) adds no write: it stops one.
 G25 (ghost runs) and G27 (the CI queue tracker) do not add writes. G27 only adds comments on faberline/aw#372.
 
@@ -169,6 +171,7 @@ Look only at these:
 - v. Before a `decision` item that asks for a paid step or a tag of a release: the version and the acceptance workflow (G75, below).
 - w. Issues that an approved release step waits for (G76, below).
 - x. In a full run: `Waits for:` lines that name an issue that a split closed (G77, below).
+- y. In a full run: closed user reports whose fix is merged after the newest tag (G78, below).
 
 ### 5. Find root causes before you act
 
@@ -1792,6 +1795,47 @@ The other repository is read only. Post no comment there, and change no issue th
 Do not pick only some of the children: you cannot know which child holds the part that the waiting issue needs. A person or a spec run can make the line shorter later.
 Correct at most 10 issues in one run. Write the rest on the board for the next run.
 The routine prompt must list the G77 write. Without it, G77 does not run: send the item to the desk as a `中控可決定` item, with the exact new line.
+
+### A merged fix of a user report that no release holds (G78)
+
+A user who installs a released version reports a defect. The pipeline merges the fix and closes the report. No release holds the fix, and no open issue asks for one, so the reporter still installs the old version (evidence, 2026-11-29: faberline/aw#773. Outside users opened ten reports in faberline/sift, five in faberline/tape and two in faberline/lumen from 2026-11-23 to 2026-11-28. The fixes were merged. The newest tags were `sift@0.1.1`, `tape@0.5.0` of 2026-09-03 and `lumen@0.6.2` of 2026-10-20. No rule saw this: G71 opens a release readiness issue only for an empty queue. The desk opened the three release issues by hand).
+
+A user report is an issue of `<target>` whose author is a person from outside: `user.type` is `User`, and `author_association` is not `OWNER`, `MEMBER` or `COLLABORATOR`. Such an issue usually has the label `expedite`, but the label is not necessary.
+
+Use this rule in each full run, not in a quick run. Read each fact in this pass (G14).
+
+1. Read the newest tag and its time: `gh api "repos/<target>/tags?per_page=1"`, then `gh api repos/<target>/commits/<sha> --jq .commit.committer.date`. Read the version in `Cargo.toml` on the default branch. When the repository has no tag, use the time of its first commit.
+2. List the closed issues that changed after that time: `gh api "repos/<target>/issues?state=closed&since=<tag time>&per_page=100"`. Skip pull requests. Keep the issues that pass the author test above.
+3. For each report, find the fix:
+   - `state_reason` is `completed`: the fix is the merged pull request whose body has the line `Closes #<n>`. Find it in `gh api repos/<target>/issues/<n>/timeline` (the `cross-referenced` events whose source is a merged pull request), and read the pull request to check the line and `merged_at`.
+   - `state_reason` is `not_planned`: find the children as in G77, steps 2 to 4 (the `Replaced by:` list of the newest split signal, and the `<!-- aw:child parent=<n> -->` line of each child). A child that was split again is replaced by its own children. Find the fix of each closed child in the same way. Keep each child that is open, with its labels.
+   - A report that was closed as not planned with no split signal has no fix. Skip it.
+4. The rule applies when one fix or more has a `merged_at` time that is later than the tag time. When no fix is later, stop: this rule opens nothing.
+5. Search for a release issue: `gh api "repos/<target>/issues?state=all&per_page=100&sort=updated&direction=desc"`, and keep the issues whose title starts with `release: publish` (any case). Skip pull requests.
+   - One is open with a `stage:*` label and no `blocked` label: it asks for the release. Link it on the board and open nothing (G15, G32). When a fix of step 4 is not in its body, post one comment there with the new reports and their pull requests.
+   - One with the exact title of step 6 is open and has `blocked`: open nothing. Follow G10 and G53 for the block.
+   - One with the exact title of step 6 was closed in the last 14 days (`closed_at`, from `date -u`): open nothing. Write one board line with its link and its `state_reason`. When no tag is newer than its close time for a second full run, put the item in a `decision` issue of type `中控可決定`.
+   - Otherwise: do step 6. An open `release: publish` issue with an other title and with `blocked` does not stop this rule: name it in the body of the new issue, with its block reason.
+6. Open one issue in `<target>`. Write the body to a file and post it from that file (G26). The title is `release: publish the fixes of the user reports`. The body has, in this order:
+   - one first line `supervisor <repo>, <date>:` with the newest tag, its time, the version in `Cargo.toml` on the default branch, and the newest commit of the default branch;
+   - `## User reports`: one line for each report, with its number, its title, and each fix pull request with its merge date. For a report that was split, one line for each child below it;
+   - `## Not merged yet`: each open child of step 3, with its labels. Below each one, on its own line, write `Prerequisites of the child:` and the issues that the `Waits for:` line of its body names, each with its state. Do not copy the words `Waits for:` there: `aw` reads each line of a body that has these words as a prerequisite of the issue itself, and the release issue would then wait for the prerequisites of a child. A blocked child with no such line gets its block reason in one sentence. Write `none` when no child is open;
+   - `## Free steps`: the change of the version in `Cargo.toml` and `Cargo.lock` when the version already has a tag (the read of G75, check (a)); the release notes or the changelog, when the repository has such a file; and each release candidate step that costs nothing, with the name of its workflow file;
+   - `## Paid steps (each one needs the owner's approval)`: each step that starts a paid run, with the name of its workflow file, and its cost in TWD with the place where that number is written (`shown: <link>`): a cost line of the last run of that workflow, the `status(<repo>)` issue, or a cost table of the repository. When no number in TWD is written, write `cost: not shown`. Do not estimate a number yourself. The tag and the publish step are in this list too, with the words `needs the owner's approval`;
+   - the line `Waits for: none`, alone on its line. It is the only line of the body with the words `Waits for:`, and no `#<number>` is on it. The spec run decides whether the release waits for an open child;
+   - these acceptance criteria: the spec signal names the version to publish and each report that it holds; an open child of the list is in that version, or the signal says why the release does not wait for it; the free steps are done by pull requests; each paid step and the tag are in one `decision(<repo>)` item for the owner, with the number in TWD, after the checks of G73 and G75 pass; a comment on each report names the release that holds its fix, after that release exists; no test, threshold, coverage line or timeout changes; no paid run and no tag without the owner's approval.
+
+   Add the labels `stage:spec`, `agent:claude` and `p1`. Do not add `expedite`. Read the issue back (G26). Write one line on the board under `這一輪做了什麼`, with the link.
+
+This rule has limits:
+
+- Open at most one such issue for `<target>`. Do not open an issue for the version change alone when this issue names it (G15). The G75 issue is for a `decision` item that is ready except for that fact.
+- Never dispatch a workflow, start a paid run, spend money, push a tag or make a release under this rule. Do not open the `decision` item in the same run: the spec run of the new issue names the path first.
+- Do not post a comment on a user report under this rule, and do not open a closed report again.
+- A report whose fix is in the newest tag is done. Do not list it.
+
+To open this issue costs nothing and changes no product direction, so it needs no `decision` issue.
+The routine prompt must list the G78 issue and its three labels. Without them, open the issue with no labels and send the label change to the desk as a `中控可決定` item.
 
 ### A runner label that GitHub retired (G51)
 
