@@ -352,3 +352,95 @@ fn the_base_measured_value_is_read_from_the_annotation() {
 fn no_annotation_prints_nothing() {
     assert_eq!(base_measured(None), "");
 }
+
+/// One file of 10000 lines, so `covered` is the measured value in whole
+/// hundredths.
+fn measured_workspace(name: &str, covered: u64) -> PathBuf {
+    workspace(name, &[("src/a.rs", 10_000, covered)])
+}
+
+/// (limit, covered lines at limit minus 0.1). In floating point each limit
+/// minus 0.1 is more than the measured value: 87.06 - 0.1 is
+/// 86.96000000000001. The first pair is defer pull request 322.
+const AT_THE_LIMIT: &[(&str, u64)] = &[("87.06", 8696), ("64.01", 6391), ("73.84", 7374)];
+
+#[test]
+fn a_pr_exactly_at_the_base_measured_value_minus_the_tolerance_passes_cov6() {
+    for (base, covered) in AT_THE_LIMIT {
+        let dir = measured_workspace(&format!("cov6-at-{covered}"), *covered);
+        let config = write(
+            &dir,
+            "aw.toml",
+            "[standards.coverage]\nline = 50.0\ntarget = 100\n",
+        );
+        let (out, report) = check_with_base_measured(&dir, &config, base);
+        assert_eq!(report["measured"], *covered as f64 / 100.0, "{report}");
+        assert_eq!(status(&report, "COV6"), "pass", "{base}: {report}");
+        assert!(out.status.success(), "{report}");
+    }
+}
+
+#[test]
+fn a_pr_one_hundredth_below_the_cov6_limit_fails() {
+    for (base, covered) in AT_THE_LIMIT {
+        let dir = measured_workspace(&format!("cov6-below-{covered}"), covered - 1);
+        let config = write(
+            &dir,
+            "aw.toml",
+            "[standards.coverage]\nline = 50.0\ntarget = 100\n",
+        );
+        let (out, report) = check_with_base_measured(&dir, &config, base);
+        assert_eq!(report["measured"], (covered - 1) as f64 / 100.0, "{report}");
+        assert_eq!(status(&report, "COV6"), "fail", "{base}: {report}");
+        assert_eq!(out.status.code(), Some(1), "{report}");
+    }
+}
+
+#[test]
+fn a_measured_value_exactly_at_line_minus_the_tolerance_passes_cov3() {
+    for (line, covered) in AT_THE_LIMIT {
+        let dir = measured_workspace(&format!("cov3-at-{covered}"), *covered);
+        let config = write(
+            &dir,
+            "aw.toml",
+            &format!("[standards.coverage]\nline = {line}\ntarget = 100\n"),
+        );
+        let (out, report) = check(&dir, &config, None);
+        assert_eq!(report["measured"], *covered as f64 / 100.0, "{report}");
+        assert_eq!(status(&report, "COV3"), "pass", "{line}: {report}");
+        assert!(out.status.success(), "{report}");
+    }
+}
+
+#[test]
+fn a_measured_value_one_hundredth_below_the_cov3_limit_fails() {
+    for (line, covered) in AT_THE_LIMIT {
+        let dir = measured_workspace(&format!("cov3-below-{covered}"), covered - 1);
+        let config = write(
+            &dir,
+            "aw.toml",
+            &format!("[standards.coverage]\nline = {line}\ntarget = 100\n"),
+        );
+        let (out, report) = check(&dir, &config, None);
+        assert_eq!(report["measured"], (covered - 1) as f64 / 100.0, "{report}");
+        assert_eq!(status(&report, "COV3"), "fail", "{line}: {report}");
+        assert_eq!(out.status.code(), Some(1), "{report}");
+    }
+}
+
+#[test]
+fn cov4_passes_exactly_at_line_plus_the_slack_and_warns_one_hundredth_above() {
+    // In floating point 63.51 + 0.5 is less than 64.01.
+    let config_text = "[standards.coverage]\nline = 63.51\ntarget = 100\n";
+    let dir = measured_workspace("cov4-at", 6401);
+    let config = write(&dir, "aw.toml", config_text);
+    let (_, report) = check(&dir, &config, None);
+    assert_eq!(report["measured"], 64.01, "{report}");
+    assert_eq!(status(&report, "COV4"), "pass", "{report}");
+
+    let dir = measured_workspace("cov4-above", 6402);
+    let config = write(&dir, "aw.toml", config_text);
+    let (_, report) = check(&dir, &config, None);
+    assert_eq!(report["measured"], 64.02, "{report}");
+    assert_eq!(status(&report, "COV4"), "warn", "{report}");
+}

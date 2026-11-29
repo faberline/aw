@@ -60,6 +60,9 @@ report=$(jq -n \
   --argjson tolerance "$tolerance" \
   --argjson slack "$slack" '
 def floor2: . * 100 | floor / 100;
+# A value in whole hundredths. The checks compare these integers, because
+# 87.06 - 0.1 is 86.96000000000001 in floating point.
+def h: . * 100 | round;
 def status(ok): if ok then "pass" else "fail" end;
 ($cfg // {}) as $c
 | ($c.line | if type == "number" then . else null end) as $line
@@ -71,7 +74,9 @@ def status(ok): if ok then "pass" else "fail" end;
     as $files
 | ($files | map(.summary.lines.count) | add // 0) as $count
 | ($files | map(.summary.lines.covered) | add // 0) as $covered
-| (if $count == 0 then 100 else $covered / $count * 100 | floor2 end) as $measured
+# Multiply first: 7373 / 10000 * 100 is 73.72999999999999 in floating point,
+# and that rounds down to 73.72.
+| (if $count == 0 then 100 else $covered * 10000 / $count | floor / 100 end) as $measured
 | {
     measured: $measured,
     covered: $covered,
@@ -95,23 +100,23 @@ def status(ok): if ok then "pass" else "fail" end;
        detail: "every [[standards.coverage.exclude]] needs path and reason"},
       (if $line == null then {check: "COV3", status: "skipped", detail: "no line"}
        else {check: "COV3",
-         status: status($measured >= $line - $tolerance),
+         status: status(($measured | h) >= ($line | h) - ($tolerance | h)),
          detail: "measured \($measured), line \($line), tolerance \($tolerance)"} end),
       (if $line == null then {check: "COV4", status: "skipped", detail: "no line"}
        else {check: "COV4",
-         status: (if $measured <= $line + $slack then "pass" else "warn" end),
-         detail: (if $measured <= $line + $slack
+         status: (if ($measured | h) <= ($line | h) + ($slack | h) then "pass" else "warn" end),
+         detail: (if ($measured | h) <= ($line | h) + ($slack | h)
            then "line is within \($slack) of measured"
            else "line can be raised to \($measured); a raise-only change, not part of a feature PR" end)} end),
       (if $line == null or $base_line == null
        then {check: "COV5", status: "skipped", detail: "no base line"}
        else {check: "COV5",
-         status: status($line >= $base_line),
+         status: status(($line | h) >= ($base_line | h)),
          detail: "line \($line), base line \($base_line)"} end),
       (if $base_measured == null
        then {check: "COV6", status: "skipped", detail: "no base measured value"}
        else {check: "COV6",
-         status: status($measured >= $base_measured - $tolerance),
+         status: status(($measured | h) >= ($base_measured | h) - ($tolerance | h)),
          detail: "measured \($measured), base measured \($base_measured), tolerance \($tolerance)"} end)
     ],
     most_uncovered: [$files[]

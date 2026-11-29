@@ -87,6 +87,9 @@ repository's own setup first, as any `test-*` job does.
 | COV5 | On a pull request, `line` is at least `line` on the base branch. Skipped on a push and when the base branch has no `line`. |
 | COV6 | On a pull request, the measured value is at least the measured value of the base commit minus 0.1. Skipped when the base commit has no recorded value. |
 
+The checks compare values in whole hundredths (two decimals). A value that is
+equal to the limit passes. A value that is 0.01 below the limit fails.
+
 A failed check fails the job, and `gate` fails with it. A warning does not.
 
 The ratchet stays strict without a number in each pull request. `line` never
