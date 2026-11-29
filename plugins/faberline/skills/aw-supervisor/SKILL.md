@@ -80,6 +80,8 @@ Another exception: G77 (below) lets you edit the `Waits for:` line of an issue w
 The routine prompt must list the G77 write; without it, G77 does not run, and the new line goes to the desk.
 Another exception: G78 (below) lets you add `stage:spec`, `agent:claude` and `p1` to the one issue that you open for merged fixes of user reports that no release holds.
 The routine prompt must list the G78 label writes; without them, the issue has no labels and the label change goes to the desk.
+Another exception: G79 (below) lets you open one issue in another repository that an aw routine serves, when a spec `blocked` signal of `<target>` proves the cause is there.
+The routine prompt must list the G79 write; without it, G79 does not run, and the item goes to the desk as a `中控可決定` item.
 G74 (an answered decision) adds no write: it stops one.
 G25 (ghost runs) and G27 (the CI queue tracker) do not add writes. G27 only adds comments on faberline/aw#372.
 
@@ -172,6 +174,7 @@ Look only at these:
 - w. Issues that an approved release step waits for (G76, below).
 - x. In a full run: `Waits for:` lines that name an issue that a split closed (G77, below).
 - y. In a full run: closed user reports whose fix is merged after the newest tag (G78, below).
+- z. Spec `blocked` signals that prove the cause is in another repository (G79, below).
 
 ### 5. Find root causes before you act
 
@@ -1335,7 +1338,7 @@ The item is `類型：中控可決定` when the recommended option (the first on
 
 1. It keeps the acceptance criteria of the issue as written.
 2. It starts no paid run, and it needs no tag.
-3. Outside `<target>`, it needs only a new issue in another Faberline cloud repository. The desk opens that issue. You do not write in another repository (G54).
+3. Outside `<target>`, it needs only a new issue in another Faberline cloud repository. The desk opens that issue. You do not write in another repository (G54). The exception is G79 (below): when the signal proves the cause with a run, a job and log lines, you open that issue yourself, and no `decision` item is necessary.
 
 The item stays `類型：需要使用者` when the recommended option does one of these:
 
@@ -1537,21 +1540,22 @@ A repository installs `aw` at a fixed commit in its workflows. A fix on aw `main
 
 Use this rule in each full run, not in a quick run:
 
-1. Read every workflow file of `<target>` on the default branch (`.github/workflows/*.yml`). Collect each aw pin: `cargo install ... faberline/aw --rev <sha>`, `uses: faberline/aw/.github/actions/<name>@<ref>`, `uses: faberline/aw/.github/workflows/<file>@<ref>`, and an `aw-ref:` input.
+1. Read every workflow file of `<target>` on the default branch (`.github/workflows/*.yml`). Collect each aw pin: `cargo install ... faberline/aw --rev <sha>`, `uses: faberline/aw/.github/actions/<name>@<ref>`, `uses: faberline/aw/.github/workflows/<file>@<ref>`, an `aw-ref:` input, and the `ref:` of a step that checks out `faberline/aw` (`uses: actions/checkout` with `repository: faberline/aw`). Do not skip a file or a form: a pin in the `ref:` form is a pin too (evidence, 2026-11-29: faberline/aw#775. keep#285 moved only `gke-acceptance.yml`, the next pin issue moved only `ci.yml` and `keep-release.yml`, and keep#289 moved `gke-acceptance.yml` again. Each round was one spec, one tdd and one review run).
 2. Compare each pin with aw `main`: `gh api "repos/faberline/aw/compare/<pin>...main"`. When `ahead_by` is 0 for every pin, stop. Read the aw version of the pin and of `main` (`Cargo.toml` at each ref).
 3. List the aw commands, actions and reusable workflows that the workflows of `<target>` run, for example `aw standards check`, `aw ci check`, `aw security check`, the `coverage` action and `gke-test.yml`.
 4. In the commits between the pin and `main`, find each fix for one of them: a commit whose title starts with `fix` and names the command, the action, the workflow or its standard, or that changes its files. Read the commit before you name it (G14).
 5. No such fix: the pin is old and it lacks no fix. Write one board line, `aw pin: <version>, main <version>, no fix missing`. Open no issue.
 6. One or more such fixes: open one issue in `<target>`, or reuse the open one. Search the open issues for `aw pin` and for the pinned commit first (G43, G39 step 3). One issue covers all pins of the repository. Its body has:
-   - each pin: the file, the line, the commit and its aw version;
+   - each aw pin of every workflow file, in both forms (`uses: faberline/aw/...@<sha>` and `ref: <sha>` in a checkout of `faberline/aw`), and each `--rev` and `aw-ref:` pin: the file, the line, the commit and its aw version. List each pin, also a pin that already names the newest commit;
    - the commit and the version of aw `main`;
    - each fix that the pin lacks: the commit, its pull request and the check that it repairs, and a failed run when one exists;
    - `Waits for: none`;
-   - these acceptance criteria: every aw pin in the workflows names one commit, the newest green commit of aw `main` that the spec run reads; the checks of the list pass on `main` with that pin; a new finding of the newer aw is fixed or gets a named issue; no rule is switched off, no exception is added to `aw.toml`, and no test, threshold, coverage line or timeout changes.
+   - these acceptance criteria: every aw pin of the list, in every workflow file and in both forms, names one commit after the change, the newest green commit of aw `main` that the spec run reads; the checks of the list pass on `main` with that pin; a new finding of the newer aw is fixed or gets a named issue; no rule is switched off, no exception is added to `aw.toml`, and no test, threshold, coverage line or timeout changes.
 7. Add the labels `stage:spec`, `agent:claude` and `p0` to the issue. When the issue already has a `stage:*` label, change only `p1`, `p2` or `p3` to `p0`. The priority is `p0` because the missing fix is in a check that every pull request runs: when the check fails, no pull request of the repository can merge.
 8. Write one line on the board under `這一輪做了什麼`, with the link of the issue, the pinned version and the version of aw `main`.
 
 Pins in one repository that name different commits are also a finding: write them in the same issue.
+Do not open a pin issue for one file while another aw pin of the repository names a different commit. Open one issue for all pins. When an open pin issue lists only some pins, post one comment there with the full list of step 6 and the acceptance criterion for all pins. Do not open a second issue (G15).
 A failed job that the old pin already causes is still a G39 case. Use the issue of this rule for it, and do not open a second one (G15).
 Do not change a workflow file yourself.
 The routine prompt must list the G67 label writes; without them, open the issue with no labels and send the label change to the desk as a `中控可決定` item.
@@ -1739,7 +1743,7 @@ Use this rule after G73 says that `main` is green, and before you open or update
 
 Read the workflow file of each paid step that the release path names, for example `.github/workflows/gke-acceptance.yml`.
 
-1. The aw revision is the same as in `ci.yml`. Collect each aw pin of the paid workflow and of `ci.yml`, as in G67 step 1: a `--rev`, a `uses: faberline/aw/...@<ref>`, an `aw-ref:` input, and the `ref:` of a checkout of `faberline/aw`. The check fails when the paid workflow names a commit that `ci.yml` does not name. This is a G67 finding: write the pins in the one G67 issue of the repository (open it when none is open), and say there that a release step waits for it. Do not open a second issue (G15).
+1. The aw revision is the same as in `ci.yml`. Collect each aw pin of the paid workflow and of `ci.yml`, as in G67 step 1: a `--rev`, a `uses: faberline/aw/...@<ref>`, an `aw-ref:` input, and the `ref:` of a checkout of `faberline/aw`. The check fails when the paid workflow names a commit that `ci.yml` does not name. This is a G67 finding: write the pins in the one G67 issue of the repository (open it when none is open), and say there that a release step waits for it. Do not open a second issue (G15). That issue lists every aw pin of every workflow file of `<target>`, not only the pins of the paid workflow and of `ci.yml`, in both forms (`uses: faberline/aw/...@<sha>` and `ref: <sha>` in a checkout of `faberline/aw`). Its acceptance criteria say that all of them name one commit after the change. Do not open an issue that moves the pin of one file only (evidence, 2026-11-29: faberline/aw#775).
 2. The workflow has a run on record: `gh api "repos/<target>/actions/workflows/<file>/runs?per_page=1" --jq .total_count`. A count of 0 does not fail the check, but the `decision` item must then say `first run of <file>` under the facts, with the count.
 3. The receipt command is documented. The receipt is the file that records the result of the paid run for the release workflow. A document or a workflow of `<target>` on the default branch must name the exact command that makes it, with its inputs. Check that the command exists in `aw --help` when it is an `aw` command. The check fails when you find no such text. Then open one issue in `<target>`, or reuse the open one (G43): title `release: document the receipt command of <file>`, the facts, `Waits for: none`, and the acceptance that one named document gives the command and each input. Add the labels `stage:spec`, `agent:claude` and `p1`.
 
@@ -1836,6 +1840,42 @@ This rule has limits:
 
 To open this issue costs nothing and changes no product direction, so it needs no `decision` issue.
 The routine prompt must list the G78 issue and its three labels. Without them, open the issue with no labels and send the label change to the desk as a `中控可決定` item.
+
+### A cause in another repository that a spec signal proves (G79)
+
+A spec run of `<target>` can report `blocked` because the cause is in the code of another repository. The supervisor had the evidence and a recommended option, but it could not write in the other repository. It opened a decision issue only to ask the desk to open one issue there. `main` of `<target>` stayed red for that time, and the release waited (evidence, 2026-11-29: faberline/aw#776 and faberline/aw#777. The cause of faberline/tape#215 was in `raft-runtime` of faberline/core. The desk opened faberline/core#704).
+
+You open the issue in the other repository yourself, and you open no `decision` item, when all of these are true. Read each fact in this pass (G14, G24):
+
+1. The newest aw signal of an issue of `<target>` is a spec signal with the outcome `blocked`. It names a cause in the code of another repository that an aw routine serves (a cloud repository of the pipeline: core, lumen, som, defer, tape, relay, keep, sift, kit or rsqlite).
+2. The signal gives the evidence: a run id, a job id and the log lines. Read the run and the job (`gh api repos/<target>/actions/jobs/<job id>`) and check that the log lines are in that job. A cause that the signal only supposes does not count.
+3. No open issue in the other repository covers the failure. Search its open issues for the test name and for the run id (G43): `gh api "search/issues?q=repo:<owner>/<repo>+is:issue+is:open+<test name>"`, then the same with the run id.
+4. The issue asks for no payment, no paid run, no tag and no change of product direction.
+
+When one of them is false, do not use this rule. Follow G57 and G54: the item goes to the desk as before. When an open issue of step 3 covers the failure, use it: do step 7 with its number, and open nothing.
+
+Then:
+
+5. Write the body to a file and post it from that file (G26). Open one issue in the other repository. The body has:
+   - one first line `supervisor <repo>, <date>:` with the link of the source issue and of its signal comment;
+   - the evidence: the run id, the job id, the link of the job, and the log lines in a code block;
+   - the cause in the other repository: the file, the function or the test, as the signal names it;
+   - `Waits for: none`, alone on its line;
+   - these acceptance criteria: the cause is fixed in the other repository; the failed test of `<target>` passes with the fix; every test, threshold, coverage line and timeout stays as it is.
+6. Add only the labels `stage:spec`, `agent:claude` and `p1` to the new issue. Add `expedite` only when the source issue has `expedite`. Read the issue back (G26).
+7. Edit the body of the source issue. Add one line `Waits for: <owner>/<repo>#<number>`, alone on its line, with no other `#<number>` on it. When the body has the line `Waits for: none`, replace that line. When the body has a `Waits for:` line with other prerequisites, keep that line and add the new line below it (`aw` reads each `Waits for:` line). Write the body from a file and read it back (G26). Keep `blocked` on the source issue.
+8. Write one line on the board under `這一輪做了什麼`, with the links of the source issue and of the new issue.
+
+When the issue cannot be created (for example, the token has no access to the other repository, HTTP 403 or 404), open the `decision` item as before (G57). Write in the item why the rule did not run, with the HTTP status. Do not edit the source issue in that case.
+
+This rule has limits:
+
+- Open at most one such issue for one source issue in one run.
+- Change no other issue, label, comment or file in the other repository. Post no comment there.
+- Do not remove `blocked` and do not change a `stage:*` label of the source issue under this rule. When the new issue is closed as completed, G53 applies.
+- Never start a paid run, dispatch a workflow or push a tag under this rule.
+
+The routine prompt must list the G79 write. Without it, G79 does not run: send the item to the desk as a `中控可決定` item, with the exact title and body of the issue.
 
 ### A runner label that GitHub retired (G51)
 
