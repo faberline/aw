@@ -72,6 +72,13 @@ Another exception: G71 (below) lets you add `stage:spec`, `agent:claude` and `p2
 The routine prompt must list the G71 label writes; without them, the issue has no labels and the label change goes to the desk.
 Another exception: G72 (below) lets you correct the stage labels of a closed issue that was closed as completed.
 The routine prompt must list the G72 label writes; without them, G72 only reports on the status board.
+Another exception: G75 (below) lets you add `stage:spec`, `agent:claude` and `p1` to the one issue that you open for a version that already has a tag, or for an acceptance workflow that is not ready.
+The routine prompt must list the G75 label writes; without them, the issue has no labels and the label change goes to the desk.
+Another exception: G76 (below) lets you set `p1` and add `expedite` on an open issue that an approved release step waits for.
+The routine prompt must list the G76 label writes; without them, G76 does not run, and the label change goes to the desk.
+Another exception: G77 (below) lets you edit the `Waits for:` line of an issue whose prerequisite was closed by a split.
+The routine prompt must list the G77 write; without it, G77 does not run, and the new line goes to the desk.
+G74 (an answered decision) adds no write: it stops one.
 G25 (ghost runs) and G27 (the CI queue tracker) do not add writes. G27 only adds comments on faberline/aw#372.
 
 This cloud session blocks GitHub GraphQL.
@@ -158,6 +165,10 @@ Look only at these:
 - r. An empty queue: no open issue has `stage:spec`, `stage:tdd` or `stage:review` (G71, below).
 - s. In a full run: closed issues that still have `blocked`, `stage:spec`, `stage:tdd` or `stage:review` (G72, below).
 - t. Before each claim that `main` is green: the newest `ci` run of the newest `main` commit (G73, below).
+- u. Before you add `needs-human` to a `decision` issue: the owner's answer in its comments (G74, below).
+- v. Before a `decision` item that asks for a paid step or a tag of a release: the version and the acceptance workflow (G75, below).
+- w. Issues that an approved release step waits for (G76, below).
+- x. In a full run: `Waits for:` lines that name an issue that a split closed (G77, below).
 
 ### 5. Find root causes before you act
 
@@ -263,6 +274,8 @@ It has this format:
   A test that fails because an upstream release changed a public signature on purpose, when the fix is one expected string with the same assertion strength, is a `中控可決定` item (G70).
   An empty queue is not a `decision` item when the next work is free: open the release readiness issue yourself (G71). The paid step or the tag that is left after that check is a `需要使用者` item with the number in TWD (G71).
   A `需要使用者` decision issue also gets the label `needs-human`.
+  One exception: a decision that the owner answered does not get `needs-human` again (G74). Read its comments before you add the label.
+  The paid step or the tag of a release is a `decision` item only after the two free checks of G75 pass.
   A `中控可決定` item that passes the G54 checks is not sent to the desk: you execute it (G54).
 - The repository and links to each issue or pull request.
 - What is blocked, since when, and what else it blocks.
@@ -762,7 +775,7 @@ Do not open a `decision` issue for this.
 This rule has limits:
 
 - It applies only to an issue that this run created for a red `main`.
-- Do not add or change a `stage:*`, `agent:*` or `expedite` label on any other issue. G21, G41 and G54 are the only other label changes.
+- Do not add or change a `stage:*`, `agent:*` or `expedite` label on any other issue. G21, G41, G54 and G76 are the only other label changes.
 - When the fix needs a choice between two options, open a `decision` issue as before (step 5).
 
 #### A release blocker (expedite by decision)
@@ -771,6 +784,7 @@ An open issue that a release waits for (G11: the issue blocks the release tag, o
 You do not add `expedite` to it yourself.
 Open one `decision(<repo>)` issue (step 8) that proposes the label as option A (recommended): the issue number, the release it blocks, how long it is unclaimed, and the counts of G40.
 The desk or the owner adds the label. When the label is on the issue, G30 and G34 apply to it as to any other issue.
+One exception: when the owner already approved the release step that waits for the issue, you set `p1` and `expedite` yourself (G76, below).
 
 Example where the desk added only the first three labels: faberline/aw#376 (defer#164). Another: faberline/aw#379 (defer#172).
 
@@ -977,7 +991,7 @@ When the queue of a stage is long (G34 names the depth), do this:
 3. Propose a higher priority for it to the desk in a `decision` issue (step 8).
    Write the count and the link of each issue that waits.
    Name the exact label change.
-   Do not change the priority label yourself. The one exception is the `p0` of a G47 advisory issue.
+   Do not change the priority label yourself. The exceptions are the `p0` of a G47 advisory issue and of a G67 pin issue, and the `p1` of G76.
 
 ### Claim and release loop (G37)
 
@@ -1641,7 +1655,7 @@ Use this rule in each full run. A quick run changes only the `更新：` time, s
    Use faberline/keep#278 as the example of the text. Do not copy its facts.
 5. The check is done. Read the closed release readiness issue, its signals and its children.
    - A child issue is open, or a point is not met and has no issue: the check has a gap. Write it on the board. For a point with no issue, open one `decision` item of type `中控可決定` that names the point.
-   - All nine points are met, or each gap is closed, and only a paid step or a tag is left: first read `main` with G73. When its state is "not known" or red, open nothing in this run. When it is green, open one `decision(<repo>)` issue in faberline/aw (search first, G15). Its type is `類型：需要使用者`, with the label `needs-human` (step 8): a paid run, a tag and a release are never a supervisor action (G54, "Never in G54"). The item gives the release path of the readiness issue, each paid step with its number in TWD and the place where that number is written (`shown: <link>`), and the tag. When no number in TWD is written, write `cost: not shown` and name the workflow. Do not estimate a number yourself.
+   - All nine points are met, or each gap is closed, and only a paid step or a tag is left: first read `main` with G73. When its state is "not known" or red, open nothing in this run. When it is green, do the two free checks of G75. When one of them fails, open the issue that G75 names and no `decision` item. When both pass, open one `decision(<repo>)` issue in faberline/aw (search first, G15). Its type is `類型：需要使用者`, with the label `needs-human` (step 8): a paid run, a tag and a release are never a supervisor action (G54, "Never in G54"). The item gives the release path of the readiness issue, each paid step with its number in TWD and the place where that number is written (`shown: <link>`), and the tag. When no number in TWD is written, write `cost: not shown` and name the workflow. Do not estimate a number yourself.
    - Nothing is left (the release exists): write that on the board. This rule opens no other issue.
 
 Never start a paid run, a `workflow_dispatch`, a tag or a release under this rule. Open at most one release readiness issue for `<target>` in 14 days.
@@ -1681,6 +1695,103 @@ Use this rule before each claim that `main` is green: a point of a release readi
 
 Write the sha and the run link next to each claim that `main` is green.
 This rule adds no write. The routine prompt needs no new line.
+
+### A decision that the owner answered gets no `needs-human` again (G74)
+
+The label `needs-human` says that the owner must answer. After the answer, the desk removes the label, and the issue stays open until the desk has executed the answer. The type line of the body is still `類型：需要使用者`, so the rule of step 8 put the label back (evidence, 2026-11-29: faberline/aw#770. The desk wrote the owner's answer and removed `needs-human` at 01:13 UTC. The keep supervisor added the label again at 03:50 UTC, and the issue came back into the list of questions for the owner).
+
+Use this rule before each write of `needs-human` on a `decision` issue that exists. One read gives the answer:
+
+```sh
+gh api "repos/faberline/aw/issues/<n>/comments?per_page=100" --jq '
+  [.[] | {at: .created_at,
+          answered: ((.body | startswith("desk, ")) and (.body | contains("the owner answered"))),
+          question: (.body | test("^supervisor[^\n]*: new question for the owner"))}]
+  | (map(select(.answered)) | last | .at) as $a
+  | {answered_at: $a, newer_question: ($a != null and any(.[]; .question and .at > $a))}'
+```
+
+- `answered_at` is `null`: the owner did not answer. The rule of step 8 applies: a `需要使用者` issue has `needs-human`.
+- `answered_at` has a time and `newer_question` is `false`: the owner answered. Do not add `needs-human`. Do not change the type line, do not close the issue, and do not ask the same question again. The issue stays open until the step that executes the answer is done; the desk closes it. Write one board line: `decision #<n>: the owner answered <date>, waits for execution`.
+- `newer_question` is `true`: a supervisor asked a new question after the answer. The label is correct.
+
+A new question is a fact that the answer does not cover, for example a higher cost, a different version or a different run. To ask it, post one comment on the issue whose first line starts with `supervisor <repo>, <date>: new question for the owner:`, with the fact and at most two options (G3). Then add `needs-human`. A step that the answer covers and that is not done yet is not a new question.
+The G76 rule (below) uses the same read to find an approved release step.
+This rule adds no write. The routine prompt needs no new line.
+
+### Two free checks before a release decision (G75)
+
+A `decision` item that asks the owner for a paid acceptance run or a release tag says that the release is ready. Two facts that cost nothing to read were false when the owner approved, and each one stopped the release after the approval (evidence, 2026-11-28 and 2026-11-29: faberline/aw#762 and faberline/defer#321. `Cargo.toml` of defer was `0.4.13` and the tag `defer@0.4.13` existed, so the candidate workflow refused the next version. faberline/aw#770 and faberline/keep#285: `gke-acceptance.yml` of keep checked out the aw scripts at `9a304b5` of 2026-11-12, where `pools.yaml` gave `keep-server` 1 node and not 3; the workflow had no run on record; and no document named the command that makes the release receipt).
+
+Use this rule after G73 says that `main` is green, and before you open or update a `decision(<repo>)` item for a paid step or a tag of a release (G71 step 5, and each other path to such an item). Read all facts on the newest commit of the default branch, in this pass (G14).
+
+(a) The version has no tag.
+
+1. Read the version in `Cargo.toml` on the default branch (`[workspace.package]` or `[package]`).
+2. Read the tags: `gh api "repos/<target>/tags?per_page=100" --jq '.[].name'`.
+3. The check fails when a tag is `<version>`, `v<version>` or `<name>@<version>`, for example `defer@0.4.13`.
+4. When it fails, open one issue in `<target>`, or reuse the open one (search the open issues for the version first, G43). Its title is `release: move the version in Cargo.toml from <version> to the next version`. Its body has: the version, the tag and its commit; the workflow that refuses the old version, when you read one; `Waits for: none`, alone on its line; and these acceptance criteria: the version in `Cargo.toml` and in `Cargo.lock` has no tag; the release notes or the changelog of the repository name the new version, when the repository has such a file; no tag; no paid run; no test, threshold or timeout changes. Add the labels `stage:spec`, `agent:claude` and `p1`.
+
+(b) The acceptance workflow is ready.
+
+Read the workflow file of each paid step that the release path names, for example `.github/workflows/gke-acceptance.yml`.
+
+1. The aw revision is the same as in `ci.yml`. Collect each aw pin of the paid workflow and of `ci.yml`, as in G67 step 1: a `--rev`, a `uses: faberline/aw/...@<ref>`, an `aw-ref:` input, and the `ref:` of a checkout of `faberline/aw`. The check fails when the paid workflow names a commit that `ci.yml` does not name. This is a G67 finding: write the pins in the one G67 issue of the repository (open it when none is open), and say there that a release step waits for it. Do not open a second issue (G15).
+2. The workflow has a run on record: `gh api "repos/<target>/actions/workflows/<file>/runs?per_page=1" --jq .total_count`. A count of 0 does not fail the check, but the `decision` item must then say `first run of <file>` under the facts, with the count.
+3. The receipt command is documented. The receipt is the file that records the result of the paid run for the release workflow. A document or a workflow of `<target>` on the default branch must name the exact command that makes it, with its inputs. Check that the command exists in `aw --help` when it is an `aw` command. The check fails when you find no such text. Then open one issue in `<target>`, or reuse the open one (G43): title `release: document the receipt command of <file>`, the facts, `Waits for: none`, and the acceptance that one named document gives the command and each input. Add the labels `stage:spec`, `agent:claude` and `p1`.
+
+When a check fails, do not open the `decision` item in this run. Write one board line for each failed check, with the link of its issue, under `這一輪做了什麼`. Do both checks again in the run after each of these issues is closed.
+When both checks pass, write them under the facts of the `decision` item: the version, the newest tag, the aw revision of the paid workflow and of `ci.yml`, the run count, and the place of the receipt command.
+When the `decision` item is already open and a check fails, do not close it. Open the issue, and post one comment on the decision with the failed check and the issue link. This is not a new question for the owner (G74).
+Never dispatch a workflow, start a paid run or make a tag under this rule.
+The routine prompt must list the G75 issue and its three labels. Without them, open the issue with no labels and send the label change to the desk as a `中控可決定` item.
+
+### `p1` and `expedite` for an issue that an approved release step waits for (G76)
+
+The owner can approve a paid run or a release, and one free issue can still stand before it. That issue then has a normal priority, and a stage in backpressure (G40) does not take it. The supervisor may not change a priority label (G36), so the desk set the labels by hand (evidence, 2026-11-28 and 2026-11-29: faberline/aw#767, faberline/defer#321 and faberline/keep#285. The desk set `p1` and `expedite` on each one).
+
+You set the labels yourself when all of these are true. Read each one in this pass (G19, G24):
+
+1. A `decision(<repo>)` issue in faberline/aw is open, its item asks for a paid run or a tag of a release of `<target>`, and the read of G74 gives a time for `answered_at`.
+2. The desk comment with the answer says that the step is approved. An answer that refuses the step, or that picks "do not release", does not count.
+3. The body of the decision, or a comment on it that starts with `desk`, names the issue with its number, and says that the approved run, the candidate or the tag starts after that issue is merged or closed. An issue that you only think the release needs does not count: open it under G75 or propose it under "A release blocker (expedite by decision)".
+4. The issue is open, it is in `<target>`, and it has a `stage:*` label and no `blocked` label.
+
+Then, on that issue only:
+
+- Change `p2` or `p3` to `p1`. Add `p1` when the issue has no priority label. Do not change `p0`.
+- Add `expedite`.
+- Post one comment: `supervisor <repo>, <date>: p1 and expedite, because the approved release step <decision link> waits for this issue`.
+- Read the labels back (G26). Write one line on the board under `這一輪做了什麼`, with both links.
+
+This rule has limits:
+
+- It does not apply before the owner's answer. Before the answer, "A release blocker (expedite by decision)" applies, and the desk adds the label.
+- It changes no `stage:*` or `agent:*` label, and it does not remove `blocked`. A blocked issue goes to G10 and G53.
+- At most 3 issues for one decision. When the decision names more, set the labels on none of them and send the list to the desk as a `中控可決定` item.
+- Do not lower a priority, and do not remove `expedite`, under this rule. After the release, the desk removes them when they are still there.
+
+The routine prompt must list the G76 label writes. Without them, G76 does not run: send the label change to the desk as a `中控可決定` item, with the exact labels.
+
+### A `Waits for:` target that a split closed (G77)
+
+An issue can wait for an issue of another repository. When a spec run splits that issue, `aw` closes it as not planned and makes the children. The `Waits for:` line of the waiting issue still names the closed parent. `aw claim` then reads a closed prerequisite, and the issue can start before the work that it needs is done (evidence, 2026-11-29: faberline/lumen#78 and faberline/lumen#79 waited for faberline/core issues that were split into faberline/core#690 to faberline/core#695. The desk changed the lines by hand).
+
+Use this rule in each full run, and in the stale block sweep (G53), for each open issue of `<target>` whose body has a `Waits for:` line with a number:
+
+1. Read each named issue (G24): `gh api repos/<owner>/<repo>/issues/<n>`. The rule applies to a named issue with `state` `closed` and `state_reason` `not_planned`. A named issue that is closed as `completed` is done: G38 and G53 apply.
+2. Read its comments and find the newest one that has `<!-- aw:signal` and `outcome=split`. No such comment: the issue was not split. Then stop for this issue, and send it to the desk as a `中控可決定` item that asks what replaces the closed prerequisite.
+3. The children are the issue numbers under `Replaced by:` in that signal. Read each child. Its body must start with `<!-- aw:child parent=<n> -->`, with the number of the parent. A number that fails this check is not a child: stop, and send the item to the desk.
+4. A child that is closed as `not_planned` with its own split signal is replaced by its children in the same way, one time (a grandchild cannot split again).
+5. Edit the body of the waiting issue. Change only the `Waits for:` line: replace the parent with all its children, in the order of the signal, and keep each other prerequisite of the line. Write a child of the same repository as `#<n>` and a child of another repository as `faberline/<repo>#<n>`. `Waits for:` stays alone on its line, and no other `#<number>` is on that line. Write the body from a file and read it back (G26).
+6. Post one comment on the waiting issue: `supervisor <repo>, <date>: Waits for: <parent> was split; the line now names <children>`.
+7. Do not change a label in this step. An open child keeps the issue waiting: when the issue has a `stage:tdd` label and no `blocked`, G38 adds it in the same pass. When every child is closed as completed, G53 applies.
+8. Write one line on the board under `這一輪做了什麼`, with the links of the waiting issue, the parent and the children.
+
+The other repository is read only. Post no comment there, and change no issue there.
+Do not pick only some of the children: you cannot know which child holds the part that the waiting issue needs. A person or a spec run can make the line shorter later.
+Correct at most 10 issues in one run. Write the rest on the board for the next run.
+The routine prompt must list the G77 write. Without it, G77 does not run: send the item to the desk as a `中控可決定` item, with the exact new line.
 
 ### A runner label that GitHub retired (G51)
 
