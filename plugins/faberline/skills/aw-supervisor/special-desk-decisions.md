@@ -109,7 +109,7 @@ For an item of this pass, open no `decision` issue.
 #### Allowed writes, in `<target>` only
 
 - Create the child issues of a split (G17, G44).
-  A child gets these labels: `stage:spec` or the `stage:*` label of the parent; `agent:claude`; the priority label of the parent (`p0` to `p3`); `blocked` when the child waits for a sibling that is open.
+  A child gets these labels: `stage:spec` or the `stage:*` label of the parent; `agent:claude`; the priority label of the parent (`p0` to `p3`); `expedite` when the parent has it (G80); `blocked` when the child waits for a sibling that is open.
   The first line of the body is `<!-- aw:child parent=<n> -->`. The second line is `Part of #<n>.` (G17).
   A child that waits for a sibling has `Waits for: #<m>` as a line of its own (G38). Create the sibling first, so the number exists.
   When the parent body has a section `Common rules`, copy that section into each child, word for word. Do not shorten it and do not rewrite it.

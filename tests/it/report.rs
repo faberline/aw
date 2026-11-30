@@ -1040,6 +1040,21 @@ fn a_split_without_priority_or_milestone_copies_none() {
 }
 
 #[test]
+fn a_split_of_an_expedite_parent_keeps_expedite_on_each_child() {
+    let w = World::new();
+    w.tracker
+        .issue(1, &["agent:claude", "stage:spec", "p1", "expedite", "bug"]);
+    claim_issue(&w, "claude");
+    report(w.services(), "claude", None, Outcome::Split, SPLIT).unwrap();
+    let created = w.tracker.created.borrow();
+    assert_eq!(created.len(), 2);
+    for (_, new) in created.iter() {
+        // No other label of the parent is copied.
+        assert_eq!(new.labels, ["agent:claude", "stage:spec", "p1", "expedite"]);
+    }
+}
+
+#[test]
 fn a_split_makes_at_most_five_children_and_at_least_two() {
     let w = split_world();
     let part = |n: usize| format!("## Child: Part {n}\nText {n}.\n");

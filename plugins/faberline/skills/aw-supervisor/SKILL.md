@@ -42,7 +42,7 @@ The routine prompt lists the allowed GitHub writes.
 Do only those writes.
 Use `gh api` REST only.
 Do not edit other labels, merge, approve or push.
-Do not close issues or pull requests, except under G21, G54 and G60 (below).
+Do not close issues or pull requests, except under G21, G54 and G60 (below), and a pull request under G83 (below).
 Do not change rulesets, settings, secrets or workflow files.
 Do not delete anything.
 When a write is not on the list, make a `decision` issue instead.
@@ -82,7 +82,16 @@ Another exception: G78 (below) lets you add `stage:spec`, `agent:claude` and `p1
 The routine prompt must list the G78 label writes; without them, the issue has no labels and the label change goes to the desk.
 Another exception: G79 (below) lets you open one issue in another repository that an aw routine serves, when a spec `blocked` signal of `<target>` proves the cause is there.
 The routine prompt must list the G79 write; without it, G79 does not run, and the item goes to the desk as a `中控可決定` item.
+Another exception: G80 (below) lets you add `expedite` to an open child of a split parent that had `expedite`.
+The routine prompt must list the G80 label write; without it, G80 does not run, and the label change goes to the desk.
+Another exception: G82 (below) uses the G21 label writes to remove `blocked` from an issue whose tdd download only the routine network refuses.
+The routine prompt must list the G21 label writes for it; without them, G82 does not run, and the item goes in a `pipeline` issue.
+Another exception: G83 (below) lets you remove `blocked` and the stage label of an issue that was closed as not planned, and close its open pull request.
+The routine prompt must list the G83 writes; without them, G83 only reports on the status board.
+Another exception: G85 (below) lets you add `stage:spec`, `agent:claude` and, when the issue has no priority, `p1` or `p2` to an open issue that no routine claims.
+The routine prompt must list the G85 label writes; without them, G85 does not run, and the label change goes to the desk.
 G74 (an answered decision) adds no write: it stops one.
+G81 (a coverage answer) uses the G54 writes. G84 (a decision that names a tdd branch) adds no write.
 G25 (ghost runs) and G27 (the CI queue tracker) do not add writes. G27 only adds comments on faberline/aw#372.
 
 This cloud session blocks GitHub GraphQL.
@@ -175,6 +184,12 @@ Look only at these:
 - x. In a full run: `Waits for:` lines that name an issue that a split closed (G77, below).
 - y. In a full run: closed user reports whose fix is merged after the newest tag (G78, below).
 - z. Spec `blocked` signals that prove the cause is in another repository (G79, below).
+- aa. In a full run: open children of a split parent that had `expedite` (G80, below).
+- ab. Tdd `blocked` signals about coverage lines (G81, below).
+- ac. Tdd `blocked` signals about a download that the routine network refuses (G82, below).
+- ad. In a full run: closed issues that were closed as not planned and still have `blocked` or a stage label, and their open pull requests (G83, below).
+- ae. Items and decisions that name a branch for the tdd work of an issue (G84, below).
+- af. Open issues with no `stage:*`, no `agent:*` and no `blocked` label (G85, below).
 
 ### 5. Find root causes before you act
 
@@ -201,6 +216,7 @@ Then pick exactly one action for each root cause:
 - **A real defect in `<target>` that no open issue covers.**
   Create one issue with the evidence and no labels.
   One exception: a red `main` issue gets four labels under G28 (below).
+  When no other rule gives the new issue labels, label it in the same pass under G85 (below).
   Write the body from a file and read it back (G26).
 - **A defect in aw, the aw-worker skill, `aw ci check` or a shared CI standard.**
   Create a `pipeline` issue in faberline/aw.
@@ -256,6 +272,7 @@ Check it with the built `aw --help`, `ls`, `git` or `gh api`.
 Do not propose an `aw` command that you did not find in `--help`.
 Do not leave an unverified fact in an issue or in your final answer.
 One API call can check it.
+One exception: G81 (below) lets you name two documented `cargo llvm-cov` commands with no run of them, when the comment tells the tdd run to confirm them with `cargo llvm-cov --help`.
 
 ### 8. Decision issue format
 
@@ -283,6 +300,9 @@ It has this format:
   One exception: a decision that the owner answered does not get `needs-human` again (G74). Read its comments before you add the label.
   The paid step or the tag of a release is a `decision` item only after the two free checks of G75 pass.
   A `中控可決定` item that passes the G54 checks is not sent to the desk: you execute it (G54).
+  A coverage answer that keeps the acceptance is a G54 item: you execute it, and it gets no `decision` issue (G81).
+  An item that names a branch for the tdd work of an issue must have the pull request lines of G84 in its `執行清單`.
+  A label change that G85 allows gets no `decision` issue: you execute it (G85).
 - The repository and links to each issue or pull request.
 - What is blocked, since when, and what else it blocks.
 - The facts the owner needs.
@@ -781,7 +801,7 @@ Do not open a `decision` issue for this.
 This rule has limits:
 
 - It applies only to an issue that this run created for a red `main`.
-- Do not add or change a `stage:*`, `agent:*` or `expedite` label on any other issue. G21, G41, G54 and G76 are the only other label changes.
+- Do not add or change a `stage:*`, `agent:*` or `expedite` label on any other issue. G21, G41, G54, G76, G80, G83 and G85 are the only other label changes.
 - When the fix needs a choice between two options, open a `decision` issue as before (step 5).
 
 #### A release blocker (expedite by decision)
@@ -997,7 +1017,7 @@ When the queue of a stage is long (G34 names the depth), do this:
 3. Propose a higher priority for it to the desk in a `decision` issue (step 8).
    Write the count and the link of each issue that waits.
    Name the exact label change.
-   Do not change the priority label yourself. The exceptions are the `p0` of a G47 advisory issue and of a G67 pin issue, and the `p1` of G76.
+   Do not change the priority label yourself. The exceptions are the `p0` of a G47 advisory issue and of a G67 pin issue, the `p1` of G76, and the `p1` or `p2` of G85 on an issue that has no priority label.
 
 ### Claim and release loop (G37)
 
@@ -1369,6 +1389,7 @@ Then count the refusals on this issue. Read its comments for an earlier `blocked
 - The second time on the same issue: do not remove `blocked`. Open one `pipeline` issue, or reuse the open one (G43). Quote the exact refusal text and the exact command of each of the two signals, with the links and the times. Say what the refusal blocks. Open no `decision` issue.
 
 A lost local commit is not a reason to wait: the next run makes the change again. Do not ask a person to push.
+A download that the network rules of the routine refuse, while `ci` downloads the same file, is not a G58 case: G82 (below) applies, and it does not count as a refusal here.
 The removal of `blocked` is a G21 label write. The routine prompt must list the G21 label writes for it; without them, G58 does not run, and the item goes in a `pipeline` issue. This rule adds no other write.
 
 ### A test that a reference test replaces (G59)
@@ -1684,7 +1705,7 @@ Use this rule in each full run, not in a quick run:
 3. Then remove `blocked` and the old `stage:spec`, `stage:tdd` or `stage:review` label, and add `stage:done`. Change no other label. Post no comment and do not open the issue again. Read the labels back (G26).
 4. Write one line on the board under `這一輪做了什麼` for each issue, with the link. When a merged pull request closed it (the `commit_id` of the newest `closed` event, and `gh api repos/<target>/commits/<commit_id>/pulls`), add the pull request. Otherwise write `closed by a person`.
 
-Do not use this rule for an issue that was closed as not planned (`state_reason` is `not_planned`: a split or replaced parent of G54 keeps its labels), or for an open issue. For such an issue with `blocked` or a stage label, write one board line. When the same line is there for a second run, put it in a `pipeline` issue.
+Do not use this rule for an issue that was closed as not planned (`state_reason` is `not_planned`), or for an open issue. G83 (below) corrects an issue that was closed as not planned: it removes `blocked` and the stage label and adds no `stage:done`.
 Correct at most 10 issues in one run. Write the rest on the board for the next run.
 The routine prompt must list the G72 label writes. Without them, G72 only reports on the status board.
 
@@ -1876,6 +1897,147 @@ This rule has limits:
 - Never start a paid run, dispatch a workflow or push a tag under this rule.
 
 The routine prompt must list the G79 write. Without it, G79 does not run: send the item to the desk as a `中控可決定` item, with the exact title and body of the issue.
+
+### The children of an `expedite` parent keep `expedite` (G80)
+
+A split gives each child the priority label of the parent. Before aw 0.7.82 it did not give the label `expedite`. The children of an `expedite` parent then waited in the normal claim order, while the parent had the place of an urgent issue (evidence, 2026-11-29: faberline/aw#779. faberline/core#704 had `p1` and `expedite`: it made `main` of tape red and held the release of the fixes of user reports. The spec run split it into faberline/core#705, #706 and #707. The children got `p1` and not `expedite`. The desk added `expedite` by hand).
+
+Since aw 0.7.82 `aw report split` gives `expedite` to each child of a parent that has it. The children of G54 get it in the same way (`special-desk-decisions.md`, "Allowed writes").
+
+Use this rule in each full run, for each open issue of `<target>` whose body starts with `<!-- aw:child parent=<n> -->`:
+
+1. Read the parent `<n>` (G24). The rule applies when the parent is closed as `not_planned`, its newest aw signal has `outcome=split`, and the child is in the `Replaced by:` list of that signal (G77, steps 2 and 3).
+2. Read the labels of the parent at its close: the labels of the parent now, and the `labeled` and `unlabeled` events before its newest `closed` event (`gh api repos/<target>/issues/<n>/events`). The rule applies when the parent had `expedite` at its close.
+3. Read the labels of the child (G19). The rule applies when the child has a `stage:*` label and no `expedite` label.
+4. A grandchild of a split gets the label only when its own parent (the child) had `expedite` at its close.
+
+Then add `expedite` to the child. Change no other label. Post one comment: `supervisor <repo>, <date>: expedite, because the split parent #<n> had it`. Read the labels back (G26). Write one line on the board under `這一輪做了什麼`, with the links of the child and the parent.
+
+This rule has limits:
+
+- Do not add `expedite` to a child after a person or the desk removed it: when an `unlabeled` event for `expedite` is on the child, write one board line and change nothing.
+- Do not change a priority label under this rule. The child already has the priority of the parent (G54, `aw report split`).
+- Correct at most 10 children in one run. Write the rest on the board for the next run.
+
+The routine prompt must list the G80 label write. Without it, G80 does not run: send the label change to the desk as a `中控可決定` item, with the child and the parent.
+
+### A coverage answer that keeps the acceptance (G81)
+
+A tdd run can report `blocked` because some lines do not reach the coverage that the acceptance names. The supervisor often has an answer that keeps the acceptance, costs nothing and needs only two writes: remove `blocked`, and post one comment. That answer is not a question for the desk (evidence, 2026-11-30: faberline/aw#781. The kit supervisor sent faberline/aw#780 for faberline/kit#397 to the desk. The recommended option changed one `map_err` to an `expect` in a private function and kept the acceptance. The issue waited for the next desk patrol. faberline/aw#782: the supervisor did not execute the next answer, because it had not verified a measuring command).
+
+Use this rule for an open issue of `<target>` with `stage:tdd` and `blocked` when its newest aw signal is a tdd `blocked` signal that says that lines cannot reach the coverage of the acceptance, and the recommended option (the one of the signal, or your own after step 7) passes all of these checks:
+
+1. It keeps every acceptance criterion as written: no exclusion, no `#[ignore]`, no skipped test, no lower `line` value and no other lower target (G45).
+2. It costs no money, makes no tag and starts no paid run.
+3. It changes no public interface, and no error type or error text that a caller of the crate sees. A change in a private function inside the files of the issue is allowed, for example an `expect` with a reason in place of a `map_err` whose error cannot occur, a removed dead branch, or a test for each instance of a generic type.
+4. Its only writes are: remove `blocked`, and post one comment on the issue.
+
+Then it is a `中控可決定` item that passes G54. Execute it in the same pass, and open no `decision` issue:
+
+- Read the labels and the last signal again (G19). Remove `blocked`. The issue keeps `stage:tdd` and `agent:claude`.
+- Post one comment that starts with `supervisor <repo>, <date>: coverage answer (G81)`. It gives the answer for each file, and it says: "keep the acceptance as written; when a line still cannot be reached, report `blocked` again with the file and the line numbers of each such line, and with the command that measured them".
+- When the signal says that the run cannot find the lines (for example, the line list and the summary of `cargo llvm-cov` do not agree for generic code), the comment names these two commands of `cargo llvm-cov`: `cargo llvm-cov report --show-missing-lines` (the lines with no hit, for each file) and `cargo llvm-cov --text --show-instantiations` (each instance of a generic function, with its own count). It says that the tdd run confirms each option with `cargo llvm-cov --help` before it uses it, and uses the name that `--help` shows when the name differs. This is the one exception to step 7: you may name these two documented commands with no run of them in this pass.
+- Do the claim check (G4). Write one line on the board under `這一輪做了什麼`, with the link.
+
+The item goes to the desk as before (G20, step 8) when one check fails, when the option changes a public interface or an error type that callers see, or for the third coverage `blocked` signal on the same issue after two G81 answers. Then write the two answers and the line numbers of the signals in the item.
+This rule adds no write: the writes are G54 writes.
+
+### A download that the network rules of the routine refuse (G82)
+
+A tdd run can report `blocked` because the network rules of the routine environment refuse one download, for example HTTP 403 for a reference program, while `ci` downloads the same file with no problem. A change of the network rules is not the answer: `ci` can run the tests that need the file (evidence, 2026-11-30: faberline/aw#783. The tdd runs of faberline/rsqlite#80 and faberline/rsqlite#82 could not get `sqlite-amalgamation-3540100.zip` from `www.sqlite.org` (HTTP 403). The `ci` run of `main` got it. The supervisor counted a second tool refusal under G58 and asked for a network change).
+
+Use this rule for an open issue of `<target>` with `stage:tdd` and `blocked` when all of these are true. Read each one in this pass (G14):
+
+1. The newest aw signal is a tdd `blocked` signal. Its only cause is a download that the network refused: HTTP 403 or a policy refusal from the proxy of the routine, for a URL or a script that the signal names.
+2. A workflow of `<target>` downloads the same file: a script or a step of `.github/workflows/*.yml` names the URL or the script of the signal. Name the file and the line.
+3. The newest `ci` run of the default branch that ran that step passed the step. Name the run and the job.
+
+Then do this in the same pass. This is not a G58 case, and it does not count as a tool refusal for G58:
+
+- Read the labels again (G19). Remove `blocked`. The issue keeps `stage:tdd` and `agent:claude`.
+- Post one comment that starts with `supervisor <repo>, <date>: ci downloads <file> (G82)`. It says: "do not report `blocked` for this download. Do the work, run the tests that need no download, push, and run `aw report ready`, so that the pull request opens. Write in the pull request text which tests did not run in the routine and that `ci` runs them. Read their result from the `ci` run of the pull request; on rework, fix from the job log". Add the run and the job of check 3.
+- Open no `pipeline` issue and no `decision` issue. Do not ask for a change of the network rules.
+- Do the claim check (G4). Write one line on the board under `這一輪做了什麼`, with the link.
+
+When check 2 or check 3 fails, `ci` cannot run the tests either: G58 applies as before.
+The tdd stage of `aw-worker` has the same rule, so a run does this with no `blocked` signal.
+The removal of `blocked` is a G21 label write. The routine prompt must list the G21 label writes for it; without them, G82 does not run, and the item goes in a `pipeline` issue.
+
+### An issue closed as not planned, and its open pull request (G83)
+
+G72 corrects only an issue that was closed as completed. An issue that was closed as not planned, for example a split or replaced parent, kept `blocked` and its stage label. The board counts and `aw desk patrol` then showed work that does not exist. An open pull request of such an issue also stayed open (evidence, 2026-11-30: faberline/aw#786. Thirty closed issues of faberline/kit kept `blocked`, `stage:spec` or both. Pull request faberline/kit#418 stayed open and `dirty` after its issue faberline/kit#398 was closed as not planned. The desk removed the labels by hand and closed the pull request).
+
+Use this rule in each full run, not in a quick run.
+
+#### Labels
+
+1. List the closed issues that still have `blocked`, `stage:spec`, `stage:tdd` or `stage:review`, as in G72 step 1.
+2. For each issue, read it in this pass (G14, G19). Both of these must be true:
+   - `state` is `closed` and `state_reason` is `not_planned`;
+   - nobody opened the issue again after the newest `closed` event (`gh api repos/<target>/issues/<n>/events`).
+3. Then remove `blocked` and the `stage:spec`, `stage:tdd` or `stage:review` label. Do not add `stage:done`: the work was not done in this issue. Change no other label. Post no comment and do not open the issue again. Read the labels back (G26).
+4. Write one line on the board under `這一輪做了什麼` for each issue, with the link and the words `not planned`.
+
+#### Open pull request
+
+1. For each open pull request of `<target>`, find the issues that it is for. A pull request is for issue `<n>` when its head branch ends with `/issue-<n>` (with or without a `-r<k>` suffix), or when the first line of its body is `Closes #<n>` (the test of `aw`: `src/domain/work/pull_request.rs`, `is_for`). Read the other `Closes`, `Fixes` and `Resolves` lines of the body too.
+2. The rule applies when all of these are true:
+   - each issue that the pull request is for, or that its body closes, is closed as `not_planned`, and nobody opened it again;
+   - the newest commit of the pull request is older than the newest `closed` event of that issue (no work after the close);
+   - no open issue of `<target>` and no open `decision(<repo>)` issue names the head branch of the pull request in a `desk:` comment or an item (G84).
+3. Then post one comment on the pull request: `supervisor <repo>, <date>: closed, because its issue #<n> was closed as not planned (<closed_at>). The branch stays.` Close the pull request: `gh api -X PATCH repos/<target>/pulls/<number> -f state=closed`. Read it back. Do not merge it, do not delete its branch, and do not change its labels.
+4. Write one line on the board under `這一輪做了什麼`, with the links of the pull request and of the issue.
+
+This rule has limits:
+
+- Correct at most 10 issues and close at most 3 pull requests in one run. Write the rest on the board for the next run.
+- Do not close a pull request for an issue that is open, closed as completed, or opened again.
+- Do not close a pull request that has a commit after the close of its issue: a person can use it. Write one board line for it.
+
+The routine prompt must list the G83 label writes and the G83 pull request close. Without them, G83 only reports on the status board, as G72 did before.
+
+### A decision that names a tdd branch (G84)
+
+`aw claim` gives a tdd run the head branch of the open pull request of the issue. With no open pull request, it gives `<agent>/issue-<n>` (`src/application/work/claim.rs`, `branch_for`). A pull request is for the issue when its head ends with `/issue-<n>` (with or without `-r<k>`), or when the first line of its body is `Closes #<n>` (`src/domain/work/pull_request.rs`, `is_for`). The tdd run never switches the branch itself (`aw-worker`, tdd).
+
+So a decision "continue on branch X" does not work alone: the claim gives the other branch, and the tdd run reports `blocked` again (evidence, 2026-11-30: faberline/aw#787. The desk decided in faberline/aw#782 "continue on `claude/issue-397-r2` and open the pull request" for faberline/kit#397. `aw claim` gave `claude/issue-397`, the head of the closed pull request faberline/kit#417. The two branches had different histories, so the tdd run reported `blocked`).
+
+When an item that you write, or a desk answer that you execute, names a branch X for the tdd work of issue `<n>`:
+
+1. Read the open pull requests of `<target>`, and find each one that is for `<n>` (the test above).
+2. Exactly one open pull request is for `<n>` and its head is X: the claim gives X. Go on as usual.
+3. No open pull request is for `<n>`, and X is `<agent>/issue-<n>`: the claim gives X. Go on as usual.
+4. Otherwise the claim does not give X. The `執行清單` must have these lines, before the line that removes `blocked`:
+   - close each other open pull request that is for `<n>` (name its number; the branch stays);
+   - open one pull request from X to the default branch whose body starts with the line `Closes #<n>`. Name X, its head commit (`gh api repos/<target>/branches/<X>`) and its count of commits ahead of the default branch (`gh api repos/<target>/compare/<default>...<X>`). A branch with no commit ahead cannot open a pull request: then the item says so and has no such line;
+   - remove `blocked` only after that pull request exists.
+5. You do not open a pull request and you do not push: these lines are for the desk. The tdd run cannot open it either, because its claim gives the other branch. The desk, or a sub-session of the desk, opens it. Do not execute such an item under G21 or G54. When the pull request exists in a later pass and the rest of the item is done, remove `blocked` under G54.
+
+A decision that says only "continue on X" or "use X" for a tdd run is incomplete. When you find one in an open decision issue, post one comment there with the lines of step 4.
+This rule adds no write.
+
+### An open issue that no routine claims (G85)
+
+An issue with no `stage:*` and no `agent:*` label is claimed by no routine. The triage of `aw-worker` (planning, step 3) runs only in some spec runs. An issue that the supervisor opens with no labels can then wait for the desk (evidence, 2026-11-30: faberline/aw#788. The keep supervisor opened faberline/keep#293 for a failed scheduled perf gate, with no labels. It wrote a `中控可決定` item with the recommended option "add `stage:spec`, `agent:claude` and `p1`", and did not execute it: G54 allowed only the `blocked` and `stage:*` labels, and G36 kept each priority label for the desk. The desk added the labels).
+
+Use this rule for an open issue of `<target>` when all of these are true. Read each one in this pass (G19, G24):
+
+1. It is not a pull request. It has no `stage:*` label, no `agent:*` label and no `blocked` label.
+2. It has no open sub-issue (`gh api repos/<target>/issues/<n>/sub_issues`), no open issue has `aw:child parent=<n>`, and it is not a parent of G13.
+3. This supervisor opened it (step 5, G43, G44 or another rule that opens an issue), or it is older than 24 hours (`created_at`, compared with `date -u`).
+4. Its text asks no person for a decision of product direction, a payment, a tag or a release. It is not a `release readiness` or a `release: publish` issue (G71 and G78 label those), and not a `status` or `decision` issue.
+5. No `desk:` comment on it says to leave it without labels.
+
+Then add `stage:spec` and `agent:claude`. Add a priority label only when the issue has none:
+
+- `p1` when the issue tracks a failure of a required check or of a scheduled gate on the default branch, when it blocks a release (G11), or when it is a report of an outside user (the author test of G78);
+- `p2` in all other cases.
+
+Do not add `expedite` under this rule: G28, G44, G47 and G76 say when an issue gets it. Do not change a priority label that the issue has (G36). Post one comment: `supervisor <repo>, <date>: stage:spec, agent:claude and <pN>, so that a spec run takes the issue (G85)`. Read the labels back (G26). Write one line on the board under `這一輪做了什麼`, with the link.
+
+When you open an issue in this pass for a defect (step 5), and no other rule gives it labels, label it in the same pass under this rule. Open no `decision` item that asks the desk only for these labels.
+Label at most 5 issues in one run. Write the rest on the board for the next run.
+The routine prompt must list the G85 label writes. Without them, G85 does not run: send the label change to the desk as a `中控可決定` item.
 
 ### A runner label that GitHub retired (G51)
 

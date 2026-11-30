@@ -537,7 +537,8 @@ Read code through the GitHub API when you do not need the clone:
   - The children must cover all acceptance criteria of the parent. Copy
     each criterion to the child that proves it.
   - `aw` gives each child the milestone and the priority label of the
-    parent, the `agent:` label and `stage:spec`. It writes the links in one
+    parent, `expedite` when the parent has it (`aw` 0.7.82 or later), the
+    `agent:` label and `stage:spec`. It writes the links in one
     comment on the parent and closes the parent as replaced. Do not make
     issues, labels or comments for the split yourself.
   - When `aw` refuses the report (more than 5 children, a child without
@@ -684,6 +685,19 @@ Read code through the GitHub API when you do not need the clone:
   one comment on that issue (check first that no comment of yours already
   says it: once, not each hour), then claim again with `--skip <number>`.
   Never end the run at the first error while other issues wait.
+- **A download that the network rules of the routine refuse.** A download
+  can fail with HTTP 403 or a policy refusal from the proxy of the routine,
+  while a workflow of the repository downloads the same file in `ci`
+  (evidence: faberline/aw#783; faberline/rsqlite#80 and #82 could not get
+  `sqlite-amalgamation-3540100.zip`, and the `ci` run of `main` got it).
+  Find the script or the step of `.github/workflows/*.yml` that downloads
+  it. When one exists, do not report `blocked` and do not ask for a
+  network change. Do the work, run the tests that need no download, push,
+  and run `aw report ready`, so that the pull request opens. Write in the
+  pull request text which tests did not run here and that `ci` runs them.
+  Read their result from the `ci` run of the pull request; on rework, fix
+  from the job log. When no workflow downloads the file, report `blocked`
+  with the URL and the exact refusal (aw-supervisor G82, G58).
 - **The desk sends an issue back.** An issue in `stage:tdd` or `stage:spec`
   whose last signal is `ready` of that stage is not claimed. The desk
   starts a new comment with `desk:` or `desk,` (after the signal) and the

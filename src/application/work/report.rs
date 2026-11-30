@@ -7,7 +7,7 @@ use super::release::finish;
 use super::services::Services;
 use crate::domain::run::record::rfc3339;
 use crate::domain::work::claim::Claim;
-use crate::domain::work::issue::agent_label;
+use crate::domain::work::issue::{EXPEDITE_LABEL, agent_label};
 use crate::domain::work::ports::{NewIssue, RequiredChecks, judge_required};
 use crate::domain::work::pull_request::{body_closing, find_for_issue};
 use crate::domain::work::signal::{Outcome, Signal, names_spec_gap};
@@ -192,8 +192,8 @@ pub fn report_issue(
 /// issues the message names, link them in the signal and close the issue,
 /// so no person has to make them.
 ///
-/// Each child gets the milestone and the priority label of the issue, the
-/// agent label and `stage:spec`. A top-level issue and a child (depth 1) may
+/// Each child gets the milestone, the priority label and the `expedite`
+/// label of the issue, the agent label and `stage:spec`. A top-level issue and a child (depth 1) may
 /// split; a grandchild (depth 2) is not split: that needs the supervisor.
 fn split(
     s: Services<'_>,
@@ -232,6 +232,11 @@ fn split(
             .find(|p| parent.labels.iter().any(|l| l == *p))
             .map(|p| p.to_string()),
     );
+    // A child of an `expedite` parent keeps the claim order of the parent
+    // (faberline/aw#779: core#704 was split and its children lost it).
+    if parent.labels.iter().any(|l| l == EXPEDITE_LABEL) {
+        labels.push(EXPEDITE_LABEL.to_string());
+    }
 
     let mut made: Vec<(u64, String)> = Vec::new();
     let mut refused = None;
