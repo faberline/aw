@@ -1632,6 +1632,83 @@ fn a_child_that_waits_for_a_sibling_gets_its_number_and_blocked() {
     assert!(note.contains("- #201 Add the port\n- #202 Add the adapter\n- #203 Use the port"));
 }
 
+/// faberline/aw#790: the spec run of sift#387 wrote titles that end with
+/// `(k/5 of #387)`, and each child waited for the title of the one before.
+fn sift_split() -> String {
+    let titles = [
+        "Schema of the index",
+        "Writer of the index",
+        "Reader of the index",
+        "Compaction of the index",
+        "Metrics of the index",
+    ];
+    let mut message = String::from("Too large: five parts.\n");
+    for (at, title) in titles.iter().enumerate() {
+        message.push_str(&format!(
+            "\n## Child: {title} ({}/5 of #387)\nPart {}.\n",
+            at + 1,
+            at + 1
+        ));
+        if at > 0 {
+            message.push_str(&format!("Waits for: {} ({at}/5 of #387)\n", titles[at - 1]));
+        }
+    }
+    message
+}
+
+#[test]
+fn a_waits_title_that_holds_an_issue_number_gets_the_child_number_and_blocked() {
+    let w = split_world();
+    let r = report(w.services(), "claude", None, Outcome::Split, &sift_split()).unwrap();
+    assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+    let created = w.tracker.created.borrow();
+    assert_eq!(created.len(), 5);
+    assert!(created[0].1.body.ends_with("Part 1."));
+    let calls = w.tracker.calls();
+    for at in 1..5u64 {
+        let number = 201 + at;
+        let before = number - 1;
+        let body = &created[at as usize].1.body;
+        assert!(
+            body.ends_with(&format!("Part {}.\nWaits for: #{before}", at + 1)),
+            "{body}"
+        );
+        assert!(
+            calls.contains(&format!("add_labels #{number} blocked")),
+            "{calls:?}"
+        );
+        assert_eq!(
+            w.tracker.last_comment(number),
+            format!("blocked: waits for #{before} (open)")
+        );
+    }
+    assert!(
+        !calls.iter().any(|c| c.starts_with("add_labels #201")),
+        "{calls:?}"
+    );
+}
+
+#[test]
+fn a_numbered_waits_line_of_a_child_stays_and_blocks_no_child() {
+    let w = split_world();
+    let message = "Too large.\n\n## Child: A\nText.\nWaits for: #7 (child A2 of #4)\n\n\
+        ## Child: B\nText.\nWaits for: #470\n";
+    report(w.services(), "claude", None, Outcome::Split, message).unwrap();
+    let created = w.tracker.created.borrow();
+    assert!(
+        created[0]
+            .1
+            .body
+            .ends_with("Waits for: #7 (child A2 of #4)")
+    );
+    assert!(created[1].1.body.ends_with("Waits for: #470"));
+    let calls = w.tracker.calls();
+    assert!(
+        !calls.iter().any(|c| c.starts_with("add_labels")),
+        "{calls:?}"
+    );
+}
+
 #[test]
 fn a_split_without_waits_blocks_no_child() {
     let w = split_world();
