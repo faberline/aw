@@ -1131,6 +1131,37 @@ fn a_desk_comment_after_a_ready_signal_sends_a_tdd_issue_back() {
 }
 
 #[test]
+fn a_sent_back_marker_after_a_ready_signal_sends_a_tdd_issue_back() {
+    // G86 of the supervisor: the label `stage:tdd` alone is not enough when
+    // the newest signal is tdd `ready` (faberline/aw#796).
+    let w = desk_world("stage:tdd", Stage::Tdd);
+    w.tracker.pr(51, "issue/4", "Closes #4");
+    w.tracker.add_comment(
+        4,
+        "supervisor r: marker before the signal\n<!-- aw:sent-back -->",
+        "2025-12-31T00:00:00Z",
+    );
+    w.tracker.add_comment(
+        4,
+        "supervisor r, 2026-01-02: `test: cargo deny` failed again",
+        "2026-01-02T00:00:00Z",
+    );
+    assert!(matches!(
+        rework(&w, Stage::Tdd).unwrap(),
+        ClaimOutcome::Nothing(_)
+    ));
+    w.tracker.add_comment(
+        4,
+        "supervisor r, 2026-01-03: sent back to stage:tdd (G86)\n\n<!-- aw:sent-back -->",
+        "2026-01-03T00:00:00Z",
+    );
+    match rework(&w, Stage::Tdd).unwrap() {
+        ClaimOutcome::Claimed(c) => assert_eq!(c.issue, 4),
+        ClaimOutcome::Nothing(why) => panic!("expected a claim: {why}"),
+    }
+}
+
+#[test]
 fn a_desk_comment_after_a_ready_signal_sends_a_spec_issue_back() {
     let w = desk_world("stage:spec", Stage::Spec);
     w.tracker
