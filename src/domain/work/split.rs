@@ -5,6 +5,10 @@
 
 use std::collections::BTreeSet;
 
+use regex::Regex;
+
+use super::waits;
+
 /// The least number of children. One child is the same issue again.
 pub const MIN_CHILDREN: usize = 2;
 /// The most children that one spec run makes.
@@ -116,10 +120,12 @@ pub fn child_body(parent: u64, text: &str) -> String {
     )
 }
 
-/// Turn each `Waits for: <title>` line that names the title of a child made
-/// earlier into `Waits for: #<number>`, so `aw claim` can read it. A line
-/// that already has a number, or names no earlier child, stays as it is.
+/// Turn each `Waits for:` line that names the title of a child made earlier
+/// into `Waits for: #<number>`, so `aw claim` can read it. The issue numbers
+/// that the line has outside the titles stay, after the child numbers. A
+/// line that names no earlier child stays as it is.
 pub fn number_waits(text: &str, made: &[(u64, String)]) -> String {
+    let titles: Vec<&str> = made.iter().map(|(_, title)| title.as_str()).collect();
     let lines: Vec<String> = text
         .lines()
         .flat_map(own_line_waits)
@@ -127,28 +133,29 @@ pub fn number_waits(text: &str, made: &[(u64, String)]) -> String {
             let Some(rest) = line.trim_start().strip_prefix_ignore_case("waits for:") else {
                 return line.to_string();
             };
-            if rest.contains('#') {
+            if waits::says_none(rest) {
                 return line.to_string();
             }
-            let want = rest.trim().trim_end_matches('.').to_lowercase();
-            let numbers: Vec<String> = made
-                .iter()
-                .filter(|(_, title)| !title.is_empty() && want.contains(&title.to_lowercase()))
-                .map(|(n, _)| format!("#{n}"))
-                .collect();
-            if numbers.is_empty() {
-                line.to_string()
-            } else {
-                format!("Waits for: {}", numbers.join(", "))
+            let (found, left) = cut_titles(rest, &titles);
+            if found.is_empty() {
+                return line.to_string();
             }
+            let mut numbers: Vec<String> =
+                found.iter().map(|at| format!("#{}", made[*at].0)).collect();
+            for outside in waits::references(&left) {
+                let shown = outside.show();
+                if !numbers.contains(&shown) {
+                    numbers.push(shown);
+                }
+            }
+            format!("Waits for: {}", numbers.join(", "))
         })
         .collect();
     lines.join("\n")
 }
 
-/// The lines of a child text that hold a `Waits for:` with no issue number:
-/// their text after the colon.
-fn title_waits(text: &str) -> Vec<String> {
+/// The text after the colon of each `Waits for:` line of a child text.
+fn waits_texts(text: &str) -> Vec<String> {
     text.lines()
         .flat_map(own_line_waits)
         .filter_map(|line| {
@@ -157,23 +164,61 @@ fn title_waits(text: &str) -> Vec<String> {
                 .strip_prefix_ignore_case("waits for:")?
                 .to_string();
             // `Waits for: none` names no child (faberline/aw#751).
-            (!rest.contains('#') && !super::waits::says_none(&rest))
-                .then(|| rest.trim().trim_end_matches('.').to_lowercase())
+            (!waits::says_none(&rest)).then_some(rest)
         })
         .collect()
 }
 
-/// The positions of the children whose title a waits text names, except
-/// the child itself.
-fn named(children: &[Child], want: &str, me: usize) -> Vec<usize> {
-    children
-        .iter()
-        .enumerate()
-        .filter(|(at, c)| {
-            *at != me && !c.title.is_empty() && want.contains(&c.title.to_lowercase())
-        })
-        .map(|(at, _)| at)
-        .collect()
+/// The titles that a waits text names: their positions in `titles`, and the
+/// text with those titles cut out. An empty title names nothing.
+///
+/// A text with no `#` names a title when it contains it. A text with a `#`
+/// names a title only as whole words, so the short title `A` is not the `A`
+/// of `#7 (child A2 of #4)`. A `#<n>` inside a title (`Add the port (1/5 of
+/// #387)`) goes out with the title: it is not an issue to wait for
+/// (faberline/aw#790).
+fn cut_titles(rest: &str, titles: &[&str]) -> (Vec<usize>, String) {
+    if !rest.contains('#') {
+        let want = rest.to_lowercase();
+        let found = (0..titles.len())
+            .filter(|at| !titles[*at].is_empty() && want.contains(&titles[*at].to_lowercase()))
+            .collect();
+        return (found, String::new());
+    }
+    // The longest title first: a title can be a part of another title.
+    let mut by_length: Vec<usize> = (0..titles.len())
+        .filter(|at| !titles[*at].is_empty())
+        .collect();
+    by_length.sort_by_key(|at| std::cmp::Reverse(titles[*at].len()));
+    let mut left = rest.to_string();
+    let mut found = Vec::new();
+    for at in by_length {
+        let pattern = Regex::new(&format!("(?i){}", regex::escape(titles[at])))
+            .expect("an escaped title is a valid pattern");
+        let spans: Vec<(usize, usize)> = pattern
+            .find_iter(&left)
+            .filter(|m| whole_words(&left, m.start(), m.end()))
+            .map(|m| (m.start(), m.end()))
+            .collect();
+        if spans.is_empty() {
+            continue;
+        }
+        found.push(at);
+        for (start, end) in spans.into_iter().rev() {
+            left.replace_range(start..end, " ");
+        }
+    }
+    found.sort_unstable();
+    (found, left)
+}
+
+/// True when the text from `start` to `end` is not a part of a longer word
+/// or of an issue reference.
+fn whole_words(text: &str, start: usize, end: usize) -> bool {
+    let before = text[..start].chars().next_back();
+    let after = text[end..].chars().next();
+    !before.is_some_and(|c| c.is_alphanumeric() || c == '#')
+        && !after.is_some_and(char::is_alphanumeric)
 }
 
 /// The order in which to make the children, so that each child is made after
@@ -183,17 +228,23 @@ fn named(children: &[Child], want: &str, me: usize) -> Vec<usize> {
 pub fn creation_order(children: &[Child]) -> Result<Vec<usize>, String> {
     let mut deps: Vec<Vec<usize>> = Vec::new();
     for (me, child) in children.iter().enumerate() {
+        // A child does not wait for itself.
+        let others: Vec<&str> = children
+            .iter()
+            .enumerate()
+            .map(|(at, c)| if at == me { "" } else { c.title.as_str() })
+            .collect();
         let mut mine = Vec::new();
-        for want in title_waits(&child.body) {
-            let found = named(children, &want, me);
-            if found.is_empty() {
+        for rest in waits_texts(&child.body) {
+            let (found, _) = cut_titles(&rest, &others);
+            if found.is_empty() && !rest.contains('#') {
                 return Err(format!(
                     "child {} (`{}`) has a `Waits for:` line with no issue number that names \
                      no other child (`{}`). Write the exact title of a child of this split, \
                      or `Waits for: #<number>` for an issue outside it",
                     me + 1,
                     child.title,
-                    want
+                    rest.trim().trim_end_matches('.').to_lowercase()
                 ));
             }
             mine.extend(found);
@@ -216,14 +267,15 @@ pub fn creation_order(children: &[Child]) -> Result<Vec<usize>, String> {
     Ok(order)
 }
 
-/// The numbers of the earlier children that the `Waits for: <title>` lines of
+/// The numbers of the earlier children whose title the `Waits for:` lines of
 /// a child text name. These are the issues that the child waits for.
 pub fn waits_on(text: &str, made: &[(u64, String)]) -> Vec<u64> {
+    let titles: Vec<&str> = made.iter().map(|(_, title)| title.as_str()).collect();
     let mut numbers: Vec<u64> = Vec::new();
-    for want in title_waits(text) {
-        for (n, title) in made {
-            if !title.is_empty() && want.contains(&title.to_lowercase()) && !numbers.contains(n) {
-                numbers.push(*n);
+    for rest in waits_texts(text) {
+        for at in cut_titles(&rest, &titles).0 {
+            if !numbers.contains(&made[at].0) {
+                numbers.push(made[at].0);
             }
         }
     }
@@ -446,5 +498,79 @@ mod tests {
             [21]
         );
         assert!(waits_on("Text.", &made).is_empty());
+    }
+
+    // faberline/aw#790: the titles of the children of sift#387 end with
+    // `(k/5 of #387)`. The `#` of the title is not an issue to wait for.
+    const SIFT: [&str; 3] = [
+        "Schema of the index (1/3 of #387)",
+        "Writer of the index (2/3 of #387)",
+        "Reader of the index (3/3 of #387)",
+    ];
+
+    fn sift_kids() -> Vec<Child> {
+        vec![
+            Child {
+                title: SIFT[0].into(),
+                body: "Text.".into(),
+            },
+            Child {
+                title: SIFT[1].into(),
+                body: format!("Text.\nWaits for: {}", SIFT[0]),
+            },
+            Child {
+                title: SIFT[2].into(),
+                body: format!("Text.\nWaits for: {}.", SIFT[1]),
+            },
+        ]
+    }
+
+    #[test]
+    fn a_waits_title_with_a_number_in_it_becomes_the_number_of_the_child() {
+        let made = vec![(472, SIFT[0].to_string())];
+        let c = sift_kids();
+        assert_eq!(number_waits(&c[1].body, &made), "Text.\nWaits for: #472");
+        assert_eq!(waits_on(&c[1].body, &made), [472]);
+        // Another case of the letters is the same title.
+        let upper = format!("Waits for: {}", SIFT[0].to_uppercase());
+        assert_eq!(number_waits(&upper, &made), "Waits for: #472");
+    }
+
+    #[test]
+    fn a_child_is_made_after_a_sibling_whose_title_has_a_number() {
+        let mut c = sift_kids();
+        c.reverse();
+        assert_eq!(creation_order(&c).unwrap(), [2, 1, 0]);
+        // A circle of such titles is still an error.
+        c[2].body = format!("Waits for: {}", SIFT[2]);
+        let err = creation_order(&c).unwrap_err();
+        assert!(err.contains("in a circle"), "{err}");
+    }
+
+    #[test]
+    fn a_numbered_waits_line_that_names_no_child_title_stays() {
+        let made = vec![(472, SIFT[0].to_string()), (473, "A".to_string())];
+        for line in [
+            "Waits for: #470",
+            "Waits for: #7 (child A2 of #4)",
+            "Waits for: #387, other/repo#2",
+        ] {
+            assert_eq!(number_waits(line, &made), line);
+            assert!(waits_on(line, &made).is_empty(), "{line}");
+        }
+        // The short title `A` is not the `A` of `A2` or of `a child`.
+        let c = kids(&[("A", "Text."), ("B", "Waits for: #7 (child A2 of #4)")]);
+        assert_eq!(creation_order(&c).unwrap(), [0, 1]);
+    }
+
+    #[test]
+    fn a_waits_line_with_a_child_title_and_other_numbers_keeps_both() {
+        let made = vec![(472, SIFT[0].to_string())];
+        let line = format!("Waits for: #470, {}, Other/Repo#2 and #472.", SIFT[0]);
+        assert_eq!(
+            number_waits(&line, &made),
+            "Waits for: #472, #470, Other/Repo#2"
+        );
+        assert_eq!(waits_on(&line, &made), [472]);
     }
 }

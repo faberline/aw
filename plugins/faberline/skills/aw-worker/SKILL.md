@@ -526,7 +526,10 @@ Read code through the GitHub API when you do not need the clone:
   the issue number of that child, and adds `blocked` and a comment while
   that child is open; a title that names no child of this split, or a circle
   of waits, fails the split and `aw` makes no child; for a prerequisite
-  outside the split write `Waits for: #<number>`)>
+  outside the split write `Waits for: #<number>`; a child title can hold
+  `#<n>`, for example `... (1/5 of #387)`: `aw` 0.7.83 or later reads it as
+  the title, and an older `aw` leaves the line as a title and adds no
+  `blocked` (faberline/aw#790))>
 
   ## Child: <title of the second child>
   ...
