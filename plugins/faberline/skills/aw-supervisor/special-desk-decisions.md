@@ -159,6 +159,7 @@ When the only way forward is of the second kind, open the `decision` with `needs
 When the points can be decided one by one, execute the points of the first kind and open the `decision` only for the others.
 When you cannot say which option keeps the acceptance (the issue text is not clear, or both options change it), the item is `類型：需要使用者`.
 When the spec has more than the issue asks, and the stage run wants to drop the extra part, nothing in the issue becomes smaller: this is the first kind.
+When the issue is a child of a split and the split wrote the criteria that are in conflict, the item can be `類型：中控可決定` with an option that narrows one of them: see G88 in `SKILL.md`. You still do not execute that option.
 
 Do the checks of "Before you write" first. Read the issue text, the spec and the blocked signal in this pass (G14, G19).
 

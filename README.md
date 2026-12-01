@@ -67,14 +67,18 @@ worker uses it for a review whose checks are still running.
 (exit 2). It selects like `aw claim` (same code) and applies the backpressure
 limits of the aw-worker skill, so a routine can stop before it reads the skill.
 With `--stage spec` it also looks for plan work (triage, a label move, an
-answered blocked issue).
+answered blocked issue). Since 0.7.84 one more line follows for each issue of
+the stage that no run can claim: it has no `blocked` label, and its newest
+signal is `blocked` of that stage with no answer comment after it:
+`unclaimable #<n> stage=<stage> reason=blocked-signal-unanswered`. The claim
+rule and the exit code do not change.
 
 A body line `Waits for: none` names no prerequisite. Since 0.7.81 `aw` reads
 `none` as the first word (any case, with or without a period) and ignores
 the rest of that line.
 
 `aw supervise --check --repo <owner/name>` (0.7.80) writes nothing and prints
-one line: `quick ...` (exit 0) or `full reason=<no-board|no-marker|changed|stale|red>`
+one line: `quick ...` (exit 0) or `full reason=<no-board|no-marker|changed|stale|red|unclaimable>`
 (exit 2); exit 1 is an error. It reads one repository through REST and hashes
 what the supervisor acts on: main and its workflows, the stage and blocked
 counts, the `decision`, `pipeline` and `needs-human` issues, the closed blockers
@@ -85,6 +89,10 @@ answer is `quick` only for the same hash and a last full run under 6 hours old;
 the day changes at 04:00 UTC, so each day has one full run. Since 0.7.83 a
 red `main` is never `quick`: the same hash with a failed workflow of `main`
 gives `full reason=red`, so the supervisor can do a rerun that is due.
+Since 0.7.84 the line ends with `unclaimable=<issue numbers>` or
+`unclaimable=none`: the issues without `blocked` whose `blocked` signal has no
+answer. With one or more, the same hash gives `full reason=unclaimable`
+(supervisor rule G87).
 
 Since 0.7.83 a comment with the marker `<!-- aw:sent-back -->`, newer than the
 newest signal, sends an issue back to the stage of its label, as a `desk:`

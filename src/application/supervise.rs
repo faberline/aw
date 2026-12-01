@@ -3,7 +3,9 @@
 
 use std::fmt;
 
-use crate::domain::supervise::{Reason, SuperviseSource, decide, snapshot};
+use crate::domain::supervise::{
+    Reason, SuperviseSource, decide, may_be_unclaimable, snapshot, unclaimable,
+};
 
 /// The answer of the check.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -14,6 +16,9 @@ pub struct Check {
     pub last_fp: Option<String>,
     pub full_age_min: Option<i64>,
     pub summary: String,
+    /// The issues that no run can claim: no `blocked` label, and a `blocked`
+    /// signal with no answer (faberline/aw#801).
+    pub unclaimable: Vec<u64>,
 }
 
 impl fmt::Display for Check {
@@ -21,9 +26,15 @@ impl fmt::Display for Check {
         let age = self
             .full_age_min
             .map_or("none".to_string(), |m| m.to_string());
+        let unclaimable = if self.unclaimable.is_empty() {
+            "none".to_string()
+        } else {
+            let numbers: Vec<String> = self.unclaimable.iter().map(u64::to_string).collect();
+            numbers.join(",")
+        };
         write!(
             f,
-            "{} reason={} fp={} last_fp={} full_age_min={age} {}",
+            "{} reason={} fp={} last_fp={} full_age_min={age} {} unclaimable={unclaimable}",
             if self.quick { "quick" } else { "full" },
             self.reason.word(),
             self.fp,
@@ -49,7 +60,15 @@ pub fn check(
     let running = source.running(repo)?;
     let board = source.board(board_repo, &board_title(repo))?;
     let snap = snapshot(&facts, &running, now);
-    let (quick, reason, full_age_min) = decide(&snap.fp, board.as_deref(), now, snap.red);
+    let mut stuck = Vec::new();
+    for issue in facts.issues.iter().filter(|i| may_be_unclaimable(i)) {
+        if unclaimable(issue, &source.comments(repo, issue.number)?) {
+            stuck.push(issue.number);
+        }
+    }
+    stuck.sort_unstable();
+    let (quick, reason, full_age_min) =
+        decide(&snap.fp, board.as_deref(), now, snap.red, !stuck.is_empty());
     let last_fp = board
         .as_deref()
         .and_then(crate::domain::supervise::Marker::parse)
@@ -61,5 +80,6 @@ pub fn check(
         last_fp,
         full_age_min,
         summary: snap.summary,
+        unclaimable: stuck,
     })
 }

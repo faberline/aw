@@ -1,6 +1,9 @@
 //! `aw claim --check`: is there work for this agent and stage now? It runs
 //! the selection code of `aw claim` (`claim::select`) in `Mode::Check`, and
 //! the backpressure rule of the aw-worker skill, and writes nothing.
+//!
+//! It also names each issue that no run can claim: `blocked` was removed
+//! with no answer to the `blocked` signal (faberline/aw#801).
 
 use std::fmt;
 
@@ -10,7 +13,8 @@ use super::active::board;
 use super::claim::{Mode, Selected, select};
 use super::services::Services;
 use crate::domain::work::issue::{
-    BACKPRESSURE_REVIEW_LIMIT, BACKPRESSURE_TDD_LIMIT, Issue, plan_attention, valid_agent,
+    BACKPRESSURE_REVIEW_LIMIT, BACKPRESSURE_TDD_LIMIT, Issue, plan_attention,
+    unanswered_blocked_signal, valid_agent,
 };
 use crate::domain::work::stage::Stage;
 
@@ -57,6 +61,9 @@ pub struct Check {
     pub stage: Option<Stage>,
     pub review_waiting: usize,
     pub tdd_waiting: usize,
+    /// The issues of the stage that no run can claim: no `blocked` label,
+    /// and a `blocked` signal with no answer.
+    pub unclaimable: Vec<(u64, Stage)>,
 }
 
 impl Check {
@@ -67,6 +74,8 @@ impl Check {
 
 impl fmt::Display for Check {
     /// One line of `key=value` words; the first word is `work` or `no-work`.
+    /// Then one line `unclaimable #<n> ...` for each issue that no run can
+    /// claim.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let stage = self.stage.map_or("all", Stage::as_str);
         match &self.verdict {
@@ -85,7 +94,14 @@ impl fmt::Display for Check {
             f,
             " review_waiting={} tdd_waiting={}",
             self.review_waiting, self.tdd_waiting
-        )
+        )?;
+        for (issue, stage) in &self.unclaimable {
+            write!(
+                f,
+                "\nunclaimable #{issue} stage={stage} reason=blocked-signal-unanswered"
+            )?;
+        }
+        Ok(())
     }
 }
 
@@ -123,12 +139,24 @@ pub fn check(
     let review_waiting = waiting(&issues, Stage::Review);
     let tdd_waiting = waiting(&issues, Stage::Tdd);
     let held_back = backpressure(only, review_waiting, tdd_waiting);
+    let mut unclaimable = Vec::new();
+    for issue in &issues {
+        let stage = Stage::from_labels(&issue.labels);
+        if stage.is_none() || issue.has_label("blocked") || only.is_some_and(|o| stage != Some(o)) {
+            continue;
+        }
+        let comments = s.tracker.comments(issue.number)?;
+        if let Some(stage) = unanswered_blocked_signal(&issue.labels, &comments) {
+            unclaimable.push((issue.number, stage));
+        }
+    }
     let done = |verdict| {
         Ok(Check {
             verdict,
             stage: only,
             review_waiting,
             tdd_waiting,
+            unclaimable,
         })
     };
 
