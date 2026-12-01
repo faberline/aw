@@ -8,13 +8,14 @@ user-invocable: true
 
 ## Quick exit
 
-Do this before you read the rest of this file. It needs `aw` 0.7.80 or newer. With an older `aw`, or when `aw supervise` is an unknown command, skip it and run in full.
+Do this before you read the rest of this file. It needs `aw` 0.7.80 or newer. `aw` 0.7.83 or newer never says `quick` while a workflow of `main` is red. With an older `aw`, or when `aw supervise` is an unknown command, skip it and run in full.
 
 1. Run `aw supervise --check --repo <owner>/<repo>` (from the routine prompt). It reads through REST and writes nothing. Exit 0 is `quick`, exit 2 is `full`, exit 1 is an error.
 2. `quick`: the state fingerprint is the one in the board and the last full run is under 6 hours old. Do only this, then stop and do not read the rest of this file:
    - Read the body of the board `status(<repo>)` (step 10). Replace the time after `更新：` with `date -u` of this run. Change nothing else, the marker line included. PATCH the body from a file (G22, G26).
    - Final answer, one line: `快速結束：沒有變化（<fp>）`.
-3. `full`, an error, or no marker in the board: run the whole skill. The first line starts with `full reason=` and gives the reason.
+3. `full`, an error, or no marker in the board: run the whole skill. The first line starts with `full reason=` and gives the reason: `no-board`, `no-marker`, `changed`, `stale` or `red`.
+   `full reason=red` means: the fingerprint is the one in the board, but the newest run of a workflow of `main` failed. A red `main` has work that only time brings, for example the rerun of G15 after the one-hour hold, so the run is full each time until `main` is green (faberline/aw#793).
 4. At the end of a full run, after your last write, run the check again and write its `fp` in the board (step 10) as `<!-- aw:supervise fp=<fp> full=<UTC time> -->`, with `date -u +%Y-%m-%dT%H:%M:%SZ`. The second run counts your own writes. If the second check fails, write no marker: the next run is a full run.
 
 The fingerprint covers: the main commit and the result of its workflows (G28), the count of `stage:spec`, `stage:tdd` and `stage:review` issues, `blocked` issues with their update times and their closed blockers (G10, G53), `decision`, `pipeline` and `needs-human` issues with their update times (G21, G54), queued and running runs, and open pull requests with their update time, merge state and failed checks. The UTC day changes at 04:00 (a full run each day, for G47). The fingerprint cannot see: a time-based item (stuck stage, quiet routine, slow queue), a comment on an issue that has no control label, and the check of a pull request that stays green. A full run at least every 6 hours covers them.
@@ -90,6 +91,8 @@ Another exception: G83 (below) lets you remove `blocked` and the stage label of 
 The routine prompt must list the G83 writes; without them, G83 only reports on the status board.
 Another exception: G85 (below) lets you add `stage:spec`, `agent:claude` and, when the issue has no priority, `p1` or `p2` to an open issue that no routine claims.
 The routine prompt must list the G85 label writes; without them, G85 does not run, and the label change goes to the desk.
+Another exception: G86 (below) lets you update one time the branch of a review pull request that is behind and whose failed check is fixed on the default branch, and move its issue from `stage:review` back to `stage:tdd` when the check fails again on the new head.
+The routine prompt must list the G86 writes; without them, G86 does not run, and the item goes to the desk.
 G74 (an answered decision) adds no write: it stops one.
 G81 (a coverage answer) uses the G54 writes. G84 (a decision that names a tdd branch) adds no write.
 G25 (ghost runs) and G27 (the CI queue tracker) do not add writes. G27 only adds comments on faberline/aw#372.
@@ -190,6 +193,7 @@ Look only at these:
 - ad. In a full run: closed issues that were closed as not planned and still have `blocked` or a stage label, and their open pull requests (G83, below).
 - ae. Items and decisions that name a branch for the tdd work of an issue (G84, below).
 - af. Open issues with no `stage:*`, no `agent:*` and no `blocked` label (G85, below).
+- ag. Issues in `stage:review` whose pull request is behind the default branch and has a failed check (G86, below).
 
 ### 5. Find root causes before you act
 
@@ -801,7 +805,7 @@ Do not open a `decision` issue for this.
 This rule has limits:
 
 - It applies only to an issue that this run created for a red `main`.
-- Do not add or change a `stage:*`, `agent:*` or `expedite` label on any other issue. G21, G41, G54, G76, G80, G83 and G85 are the only other label changes.
+- Do not add or change a `stage:*`, `agent:*` or `expedite` label on any other issue. G21, G41, G54, G76, G80, G83, G85 and G86 are the only other label changes.
 - When the fix needs a choice between two options, open a `decision` issue as before (step 5).
 
 #### A release blocker (expedite by decision)
@@ -2038,6 +2042,33 @@ Do not add `expedite` under this rule: G28, G44, G47 and G76 say when an issue g
 When you open an issue in this pass for a defect (step 5), and no other rule gives it labels, label it in the same pass under this rule. Open no `decision` item that asks the desk only for these labels.
 Label at most 5 issues in one run. Write the rest on the board for the next run.
 The routine prompt must list the G85 label writes. Without them, G85 does not run: send the label change to the desk as a `中控可決定` item.
+
+### A review pull request that is behind, with a failed check that `main` fixed (G86)
+
+A pull request of a `stage:review` issue can be behind the default branch and have a failed check whose cause a later commit of the default branch fixed. `aw` does not update such a branch: its review queue passes over a pull request with a failed check, because a new CI run for a known failure costs money. Then no run starts the checks again, and the issue waits (evidence, 2026-12-01: faberline/aw#796. Pull request 266 of faberline/tape, for faberline/tape#215 with `p1` and `expedite`, had a failed `test: cargo deny` for RUSTSEC-2026-0620. Pull request 268 fixed the advisory on `main` five hours after the head of pull request 266. The pull request stayed behind for more than 7 hours, until the desk asked a session to update the branch).
+
+Use this rule for an open issue of `<target>` with `stage:review` and without `blocked` when all of these are true. Read each one in this pass (G14, G19):
+
+1. One open pull request closes the issue. Its `mergeable_state` is `behind` (`gh api repos/<target>/pulls/<pr>`). A pull request that is `dirty` has a conflict: this rule does not apply, and the review run sends it back.
+2. A check run of its head has the conclusion `failure` or `timed_out` (`gh api repos/<target>/commits/<head sha>/check-runs`; a rerun replaces an older run of the same name). Name each failed job. Do not count `gate` when it failed only because another job failed.
+3. The cause of each failed job is fixed on the default branch. This needs two facts: a commit or a merged pull request of the default branch that is newer than the head of the pull request and that names the cause (the advisory id, the test, the error text); and a finished run of the default branch after that commit in which the same job passed (G73). Name the commit or the pull request, the run and the job. When you cannot show both facts for every failed job, this rule does not apply.
+4. No live claim is on the issue (G37), and no comment on the issue says `(G86)` after the head commit of the pull request. A comment `desk: branch updated` after the head commit counts as that one update.
+5. No other pull request of `<target>` had a branch update in the last 10 minutes (`aw` updates one review pull request at a time).
+
+Then do this in the same pass:
+
+- Update the branch one time: `gh api -X PUT repos/<target>/pulls/<pr>/update-branch`. This merges the default branch into the head branch. It is no merge of the pull request, no approval and no force push. It starts the same `ci` run that the review queue of `aw` starts for a pull request without a failed check. Start no other run.
+- Post one comment on the issue: `supervisor <repo>, <date>: branch of pull request <pr> updated; the failed <job> is fixed on the default branch by <commit or pull request> (G86)`.
+- Read the pull request back (G26): the head sha is new. Write one line on the board under `這一輪做了什麼`, with the link. Do not review the pull request and do not merge it: the review run does that.
+- Update at most one pull request in one run. Write the others on the board for the next run.
+
+In a later pass, read the check runs of the new head when its runs are finished (G73). Never judge a head whose runs are queued or in progress.
+
+- Every check passed: do nothing. The review run takes the issue. When no review run takes it, that is a G50 finding.
+- A check failed again on the new head, and no review signal is newer than that head: the cause is in the pull request, not in the old base. Do not update the branch again and do not rerun the job (a runner or network failure follows G15 as before). Read the labels again (G19). Remove `stage:review` and add `stage:tdd`. Post one comment that starts with `supervisor <repo>, <date>: sent back to stage:tdd (G86)`. It names each failed job with the link of its job log and the head sha, and its last line is the marker `<!-- aw:sent-back -->`, alone on the line. Since 0.7.83 a tdd claim takes an issue whose newest signal is tdd `ready` only when a `desk:` comment or this marker follows the signal. Read the labels back (G26). Write one line on the board.
+
+Do not change any other label. Do not use this rule for an issue in another stage, or for a pull request that is not behind: a failed check on a current head is for the review run, and G15 has the rerun for a runner or network failure.
+The routine prompt must list the G86 writes: the branch update, and the change from `stage:review` to `stage:tdd`. Without them, G86 does not run: send the item to the desk as a `中控可決定` item with the pull request, the failed job and the fix on the default branch.
 
 ### A runner label that GitHub retired (G51)
 

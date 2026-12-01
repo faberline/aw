@@ -208,10 +208,18 @@ pub fn awaiting_report(stage: Stage, agent: &str, comments: &[Comment]) -> bool 
         || desk_sent_back(comments)
 }
 
+/// The marker of a comment that sends an issue back to the stage of its
+/// label.
+pub const SENT_BACK_MARKER: &str = "<!-- aw:sent-back -->";
+
 /// A comment that starts with `desk:` or `desk,` is newer than the newest
 /// `aw` signal. It is how the desk sends an issue back to the stage that
 /// its label names: the label alone is not enough when the last signal is
 /// `ready` of that stage (faberline/aw#596).
+///
+/// A comment with the marker [`SENT_BACK_MARKER`] does the same. The
+/// supervisor writes it when a rule lets it send an issue back (G86,
+/// faberline/aw#796).
 pub fn desk_sent_back(comments: &[Comment]) -> bool {
     let Some((at, _)) = latest_signal_at(comments) else {
         return false;
@@ -220,7 +228,9 @@ pub fn desk_sent_back(comments: &[Comment]) -> bool {
         let body = c.body.trim_start().to_lowercase();
         c.created_at.as_str() > at
             && !is_aw_comment(&c.body)
-            && (body.starts_with("desk:") || body.starts_with("desk,"))
+            && (body.starts_with("desk:")
+                || body.starts_with("desk,")
+                || c.body.contains(SENT_BACK_MARKER))
     })
 }
 

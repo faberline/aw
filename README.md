@@ -74,7 +74,7 @@ A body line `Waits for: none` names no prerequisite. Since 0.7.81 `aw` reads
 the rest of that line.
 
 `aw supervise --check --repo <owner/name>` (0.7.80) writes nothing and prints
-one line: `quick ...` (exit 0) or `full reason=<no-board|no-marker|changed|stale>`
+one line: `quick ...` (exit 0) or `full reason=<no-board|no-marker|changed|stale|red>`
 (exit 2); exit 1 is an error. It reads one repository through REST and hashes
 what the supervisor acts on: main and its workflows, the stage and blocked
 counts, the `decision`, `pipeline` and `needs-human` issues, the closed blockers
@@ -82,7 +82,13 @@ of blocked issues, queued and running runs, and open pull requests. It compares
 the hash with the marker `<!-- aw:supervise fp=<hex> full=<UTC time> -->` in the
 body of the `status(<name>)` board (`--board-repo`, default `faberline/aw`). The
 answer is `quick` only for the same hash and a last full run under 6 hours old;
-the day changes at 04:00 UTC, so each day has one full run.
+the day changes at 04:00 UTC, so each day has one full run. Since 0.7.83 a
+red `main` is never `quick`: the same hash with a failed workflow of `main`
+gives `full reason=red`, so the supervisor can do a rerun that is due.
+
+Since 0.7.83 a comment with the marker `<!-- aw:sent-back -->`, newer than the
+newest signal, sends an issue back to the stage of its label, as a `desk:`
+comment does. The supervisor writes it under its rule G86.
 
 An issue with a `needs:<thing>` label is work that only some machines can
 do, for example `needs:mac` for a model training run on the local Mac.

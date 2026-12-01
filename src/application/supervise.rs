@@ -49,7 +49,7 @@ pub fn check(
     let running = source.running(repo)?;
     let board = source.board(board_repo, &board_title(repo))?;
     let snap = snapshot(&facts, &running, now);
-    let (quick, reason, full_age_min) = decide(&snap.fp, board.as_deref(), now);
+    let (quick, reason, full_age_min) = decide(&snap.fp, board.as_deref(), now, snap.red);
     let last_fp = board
         .as_deref()
         .and_then(crate::domain::supervise::Marker::parse)

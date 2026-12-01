@@ -4,6 +4,10 @@
 //! The supervisor stores `<!-- aw:supervise fp=<hex> full=<UTC time> -->` in
 //! the body of its status board. A run whose fingerprint is the same, within
 //! [`BACKSTOP_HOURS`] of the last full run, has nothing new to decide.
+//!
+//! A red `main` is the exception: its fingerprint does not change while the
+//! supervisor still has work that only time brings (the rerun of G15 after
+//! the one-hour hold), so it is never a quick exit (faberline/aw#793).
 
 use sha2::{Digest, Sha256};
 
@@ -68,6 +72,8 @@ impl Marker {
 pub struct Snapshot {
     pub fp: String,
     pub summary: String,
+    /// The newest run of a workflow of `main` failed.
+    pub red: bool,
 }
 
 fn is_red(conclusion: &str) -> bool {
@@ -170,13 +176,15 @@ pub fn snapshot(facts: &RepoFacts, running: &[String], now: i64) -> Snapshot {
         run_ids.len(),
         prs.len(),
     );
-    Snapshot { fp, summary }
+    Snapshot { fp, summary, red }
 }
 
 /// Why a run is quick or full.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reason {
     Same,
+    /// The fingerprint is the same, but a workflow of `main` is red.
+    Red,
     NoBoard,
     NoMarker,
     Changed,
@@ -187,6 +195,7 @@ impl Reason {
     pub fn word(self) -> &'static str {
         match self {
             Reason::Same => "same",
+            Reason::Red => "red",
             Reason::NoBoard => "no-board",
             Reason::NoMarker => "no-marker",
             Reason::Changed => "changed",
@@ -196,8 +205,10 @@ impl Reason {
 }
 
 /// Quick exit (`true`) or a full run, with the age of the last full run in
-/// minutes. A marker with a time that cannot be read is stale.
-pub fn decide(fp: &str, board: Option<&str>, now: i64) -> (bool, Reason, Option<i64>) {
+/// minutes. A marker with a time that cannot be read is stale. A red `main`
+/// (`red`) is never a quick exit: `Reason::Red` takes the place of
+/// `Reason::Same`.
+pub fn decide(fp: &str, board: Option<&str>, now: i64, red: bool) -> (bool, Reason, Option<i64>) {
     let Some(body) = board else {
         return (false, Reason::NoBoard, None);
     };
@@ -209,7 +220,13 @@ pub fn decide(fp: &str, board: Option<&str>, now: i64) -> (bool, Reason, Option<
         return (false, Reason::Changed, age);
     }
     match age {
-        Some(minutes) if (0..BACKSTOP_HOURS * 60).contains(&minutes) => (true, Reason::Same, age),
+        Some(minutes) if (0..BACKSTOP_HOURS * 60).contains(&minutes) => {
+            if red {
+                (false, Reason::Red, age)
+            } else {
+                (true, Reason::Same, age)
+            }
+        }
         _ => (false, Reason::Stale, age),
     }
 }
@@ -355,6 +372,47 @@ mod tests {
     }
 
     #[test]
+    fn a_red_main_is_never_a_quick_exit() {
+        // faberline/aw#793: the fingerprint of a red main stays the same, so
+        // the rerun of G15 waited for the backstop.
+        let full = "2026-11-22T00:00:00Z";
+        let t0 = epoch(full).unwrap();
+        let mut red = base();
+        red.main_runs[0].conclusion = "failure".into();
+        let snap = snapshot(&red, &[], t0);
+        assert!(snap.red);
+        assert!(!snapshot(&base(), &[], t0).red);
+        let b = Marker {
+            fp: snap.fp.clone(),
+            full: full.into(),
+        }
+        .render();
+        assert_eq!(
+            decide(&snap.fp, Some(&b), t0 + 3600, snap.red),
+            (false, Reason::Red, Some(60))
+        );
+        // The other reasons keep their word when main is red.
+        assert_eq!(
+            decide("other", Some(&b), t0 + 3600, true),
+            (false, Reason::Changed, Some(60))
+        );
+        assert_eq!(
+            decide(&snap.fp, Some(&b), t0 + 6 * 3600, true),
+            (false, Reason::Stale, Some(360))
+        );
+        assert_eq!(
+            decide(&snap.fp, None, t0, true),
+            (false, Reason::NoBoard, None)
+        );
+        assert_eq!(Reason::Red.word(), "red");
+        // A green main with the same fingerprint still skips.
+        assert_eq!(
+            decide(&snap.fp, Some(&b), t0 + 3600, false),
+            (true, Reason::Same, Some(60))
+        );
+    }
+
+    #[test]
     fn a_run_is_quick_only_for_the_same_fingerprint_and_a_fresh_full_run() {
         let full = "2026-11-22T00:00:00Z";
         let t0 = epoch(full).unwrap();
@@ -367,28 +425,35 @@ mod tests {
         };
         let b = board("aa", full);
         assert_eq!(
-            decide("aa", Some(&b), t0 + 3600),
+            decide("aa", Some(&b), t0 + 3600, false),
             (true, Reason::Same, Some(60))
         );
         assert_eq!(
-            decide("bb", Some(&b), t0 + 3600),
+            decide("bb", Some(&b), t0 + 3600, false),
             (false, Reason::Changed, Some(60))
         );
         assert_eq!(
-            decide("aa", Some(&b), t0 + 6 * 3600),
+            decide("aa", Some(&b), t0 + 6 * 3600, false),
             (false, Reason::Stale, Some(360))
         );
         assert_eq!(
-            decide("aa", Some(&board("aa", "junk")), t0),
+            decide("aa", Some(&board("aa", "junk")), t0, false),
             (false, Reason::Stale, None)
         );
         assert_eq!(
-            decide("aa", Some(&b), t0 - 600),
+            decide("aa", Some(&b), t0 - 600, false),
             (false, Reason::Stale, Some(-10))
         );
-        assert_eq!(decide("aa", None, t0), (false, Reason::NoBoard, None));
-        assert_eq!(decide("aa", Some("x"), t0), (false, Reason::NoMarker, None));
+        assert_eq!(
+            decide("aa", None, t0, false),
+            (false, Reason::NoBoard, None)
+        );
+        assert_eq!(
+            decide("aa", Some("x"), t0, false),
+            (false, Reason::NoMarker, None)
+        );
         for r in [
+            Reason::Red,
             Reason::Same,
             Reason::NoBoard,
             Reason::NoMarker,

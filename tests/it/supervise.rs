@@ -5,14 +5,17 @@ use std::collections::HashMap;
 use std::process::Command;
 
 use aw::application::supervise::{board_title, check};
-use aw::domain::desk::facts::{IssueFact, RepoFacts};
+use aw::domain::desk::facts::{IssueFact, RepoFacts, RunFact};
 use aw::domain::desk::ports::ReadError;
 use aw::domain::supervise::{Marker, SuperviseSource};
 use aw::infrastructure::desk::{Api, GhDesk};
 
+#[derive(Default)]
 struct Source {
     board: Option<String>,
     fail: Option<&'static str>,
+    /// The result of the newest `ci.yml` run of `main`, when there is one.
+    main: Option<&'static str>,
 }
 
 impl SuperviseSource for Source {
@@ -27,6 +30,17 @@ impl SuperviseSource for Source {
                 labels: vec!["stage:spec".into()],
                 ..IssueFact::default()
             }],
+            main_runs: self
+                .main
+                .iter()
+                .map(|conclusion| RunFact {
+                    workflow: "ci.yml".into(),
+                    created_at: "2026-11-18T08:00:00Z".into(),
+                    sha: "abcdef123456".into(),
+                    conclusion: (*conclusion).into(),
+                    ..RunFact::default()
+                })
+                .collect(),
             ..RepoFacts::default()
         })
     }
@@ -63,6 +77,7 @@ fn a_matching_fresh_marker_is_a_quick_exit() {
     let none = run(&Source {
         board: None,
         fail: None,
+        ..Source::default()
     })
     .unwrap();
     assert!(!none.quick);
@@ -85,6 +100,7 @@ fn a_matching_fresh_marker_is_a_quick_exit() {
     let stale = run(&Source {
         board: Some(marker.render()),
         fail: None,
+        ..Source::default()
     })
     .unwrap();
     assert_eq!(stale.reason.word(), "stale");
@@ -95,6 +111,7 @@ fn a_matching_fresh_marker_is_a_quick_exit() {
     let quick = run(&Source {
         board: Some(format!("x\n{}", marker.render())),
         fail: None,
+        ..Source::default()
     })
     .unwrap();
     assert!(quick.quick, "{quick}");
@@ -107,9 +124,56 @@ fn a_matching_fresh_marker_is_a_quick_exit() {
     let changed = run(&Source {
         board: Some(changed.render()),
         fail: None,
+        ..Source::default()
     })
     .unwrap();
     assert_eq!(changed.reason.word(), "changed");
+}
+
+/// The check with a `main` whose newest run ended with `conclusion`, and a
+/// board marker of the same fingerprint from a full run 116 minutes ago.
+fn with_same_marker(conclusion: &'static str) -> aw::application::supervise::Check {
+    let first = run(&Source {
+        main: Some(conclusion),
+        ..Source::default()
+    })
+    .unwrap();
+    let marker = Marker {
+        fp: first.fp,
+        full: "2026-11-18T09:10:40Z".into(),
+    };
+    run(&Source {
+        board: Some(marker.render()),
+        main: Some(conclusion),
+        ..Source::default()
+    })
+    .unwrap()
+}
+
+#[test]
+fn a_red_main_with_the_same_fingerprint_is_a_full_run() {
+    // faberline/aw#793: defer run 46509805992 stayed at attempt 1, because
+    // the fingerprint of a red main does not change.
+    for conclusion in ["failure", "timed_out", "startup_failure"] {
+        let red = with_same_marker(conclusion);
+        assert!(!red.quick, "{red}");
+        assert_eq!(red.reason.word(), "red");
+        assert_eq!(red.last_fp.as_deref(), Some(red.fp.as_str()));
+        assert_eq!(red.full_age_min, Some(116));
+        assert!(red.to_string().starts_with("full reason=red fp="), "{red}");
+        assert!(red.to_string().contains(" main=abcdef1:red "), "{red}");
+    }
+}
+
+#[test]
+fn a_green_main_with_the_same_fingerprint_is_still_a_quick_exit() {
+    for conclusion in ["success", "cancelled", "skipped"] {
+        let ok = with_same_marker(conclusion);
+        assert!(ok.quick, "{ok}");
+        assert_eq!(ok.reason.word(), "same");
+        assert!(ok.to_string().starts_with("quick reason=same fp="), "{ok}");
+        assert!(ok.to_string().contains(" main=abcdef1:ok "), "{ok}");
+    }
 }
 
 #[test]
@@ -118,6 +182,7 @@ fn a_read_error_is_an_error() {
         let err = run(&Source {
             board: None,
             fail: Some(part),
+            ..Source::default()
         })
         .unwrap_err();
         assert_eq!(err, format!("{part} failed"));
