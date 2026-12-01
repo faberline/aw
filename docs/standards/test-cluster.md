@@ -636,6 +636,13 @@ On every failed exit (a blocker, a timeout, a failed Job) `run.sh` prints
 the last 100 events, `kubectl describe pods`, and the last 100 log lines of
 each pod into the job log. The evidence artifact keeps the full output.
 
+`wake.sh` waits at most 600 s for a Ready node in `system-pool`, then at most
+600 s for kube-dns to be available. The kube-dns wait was 300 s; it timed out
+two times on a cold start before any test started, and the rerun passed each
+time (aw#724). When the kube-dns wait fails, `wake.sh` prints the kube-dns
+pods, the nodes and the last 20 events of `kube-system`, then fails the run.
+The longer wait keeps no node: every pool still has a minimum of 0.
+
 Test the scripts without a cluster: `scripts/gke-test/tests/run-tests.sh`.
 
 See its executions with:

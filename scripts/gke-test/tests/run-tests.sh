@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Tests for resize_pool (common.sh), blockers.sh, check-cr-storage.sh,
-# lock.sh and batch.sh. No cluster needed: gcloud and kubectl are fakes on PATH. Run: scripts/gke-test/tests/run-tests.sh
+# lock.sh, batch.sh and wake.sh. No cluster needed: gcloud and kubectl are fakes on PATH. Run: scripts/gke-test/tests/run-tests.sh
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GKE="$HERE/.."
@@ -657,6 +657,54 @@ check "ci-stage: the checkouts keep no credentials" test \
 check "ci-stage: the backup teardown always runs, and is last" test \
   "$(yq '.jobs.batch.steps[-1] | (.if == "always()" and (.run | contains("teardown.sh")))' "$CS")" = true
 check "ci-stage: no concurrency group" test "$(yq '.jobs.batch | has("concurrency")' "$CS")" = false
+
+# --- wake.sh -------------------------------------------------------------------
+# The fake kubectl writes each call to $W/calls. The pool has one Ready node.
+# FAKE_DNS=timeout makes the kube-dns wait fail; FAKE_DIAG=fail makes every
+# diagnostic command after it fail too.
+W="$TMP/wake"
+mkdir -p "$W/bin"
+cat >"$W/bin/kubectl" <<'FAKE'
+#!/usr/bin/env bash
+echo "$*" >>"$W/calls"
+case "$*" in
+  "get nodes -l "*) echo '{"items":[{"status":{"conditions":[{"type":"Ready","status":"True"}]}}]}' ;;
+  *" wait "*)
+    if [[ "${FAKE_DNS:-}" == timeout ]]; then
+      echo "error: timed out waiting for the condition on deployments/kube-dns" >&2
+      exit 1
+    fi ;;
+  *)
+    [[ "${FAKE_DIAG:-}" == fail ]] && exit 1
+    echo "row of: $*" ;;
+esac
+exit 0
+FAKE
+chmod +x "$W/bin/kubectl"
+wake() { # wake [NAME=value...]; the status is wake.sh's
+  : >"$W/calls"
+  echo 0 >"$TMP/resizes"
+  env RETRY_SLEEP=true PATH="$W/bin:$TMP/bin:$PATH" TMP="$TMP" W="$W" KUBECONFIG="$W/kubeconfig" \
+    FAKE_RESIZE_OUTCOMES=ok "$@" "$GKE/wake.sh" >"$W/out" 2>"$W/err"
+}
+
+check "wake: a Ready node and an available kube-dns pass" wake
+check "wake: the kube-dns wait is 600 s" grep -qx -- \
+  '-n kube-system wait --for=condition=Available deployment/kube-dns --timeout=600s' "$W/calls"
+check "wake: a good wake prints no diagnostics" test "$(grep -c 'get events\|get pods' "$W/calls")" -eq 0
+if wake FAKE_DNS=timeout; then fail "wake: a kube-dns timeout fails the wake"; else
+  check "wake: a kube-dns timeout fails the wake" grep -q 'kube-dns was not available after 600 s' "$W/err"
+fi
+check "wake: the timeout prints the kube-dns pods" grep -q \
+  'row of: -n kube-system get pods -l k8s-app=kube-dns -o wide' "$W/err"
+check "wake: the timeout prints the last events of kube-system" grep -q \
+  'row of: -n kube-system get events --sort-by=.lastTimestamp' "$W/err"
+check "wake: the diagnostics go to stderr only" test ! -s "$W/out"
+check "wake: the diagnostics read no Secret" test "$(grep -ci 'secret' "$W/calls")" -eq 0
+wake_status=0
+wake FAKE_DNS=timeout FAKE_DIAG=fail || wake_status=$?
+check "wake: failed diagnostics keep the exit code 1" test "$wake_status" -eq 1
+check "wake: failed diagnostics are all tried" test "$(grep -c 'get pods\|get nodes -o wide\|get events' "$W/calls")" -eq 3
 
 if ((fails > 0)); then
   printf '%s test(s) failed\n' "$fails" >&2

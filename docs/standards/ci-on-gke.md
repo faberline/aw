@@ -85,7 +85,9 @@ Every repository that adopts this file has exactly these jobs in `ci.yml`:
 2. Sign in to GKE through Workload Identity Federation as `gke-test-<repo>`.
 3. Create the namespace of the batch with its labels.
 4. Wake the cluster (`scripts/gke-test/wake.sh`). The namespace comes first,
-   so the parker does not park the cluster again.
+   so the parker does not park the cluster again. The wake waits at most
+   600 s for kube-dns; this time is part of the 20 minutes that
+   `timeout-minutes` adds to the largest `timeout`.
 5. Create the source Secret (see [Source and token](#source-and-token)) and
    apply the batch.
 6. Wait until every work Job of the batch has finished or timed out.
