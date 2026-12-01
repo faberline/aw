@@ -11,9 +11,10 @@
 
 use sha2::{Digest, Sha256};
 
-use crate::domain::desk::facts::RepoFacts;
+use crate::domain::desk::facts::{CommentFact, IssueFact, RepoFacts};
 use crate::domain::desk::ports::ReadError;
 use crate::domain::desk::time::epoch;
+use crate::domain::work::issue::{Comment, unanswered_blocked_signal};
 
 /// A full run is due at least this often, whatever the fingerprint says. It
 /// covers what a fingerprint cannot see: time-based items (stuck stages,
@@ -35,6 +36,29 @@ pub trait SuperviseSource {
     fn running(&self, repo: &str) -> Result<Vec<String>, ReadError>;
     /// The body of the open status board issue named `title` in `board_repo`.
     fn board(&self, board_repo: &str, title: &str) -> Result<Option<String>, ReadError>;
+    /// Every comment of one issue, oldest first.
+    fn comments(&self, repo: &str, number: u64) -> Result<Vec<CommentFact>, ReadError>;
+}
+
+/// The issue can have the unclaimable state of faberline/aw#801: it has a
+/// `stage:spec|tdd|review` label and no `blocked` label. Only such an issue
+/// needs its comments.
+pub fn may_be_unclaimable(issue: &IssueFact) -> bool {
+    issue.stage().is_some() && !issue.blocked() && !issue.has("status")
+}
+
+/// No run can claim the issue: `blocked` was removed, and the newest signal
+/// is `blocked` of the stage of the label with no answer comment after it.
+pub fn unclaimable(issue: &IssueFact, comments: &[CommentFact]) -> bool {
+    let comments: Vec<Comment> = comments
+        .iter()
+        .map(|c| Comment {
+            id: 0,
+            body: c.body.clone(),
+            created_at: c.created_at.clone(),
+        })
+        .collect();
+    may_be_unclaimable(issue) && unanswered_blocked_signal(&issue.labels, &comments).is_some()
 }
 
 /// The marker the supervisor keeps in the board body.
@@ -185,6 +209,9 @@ pub enum Reason {
     Same,
     /// The fingerprint is the same, but a workflow of `main` is red.
     Red,
+    /// The fingerprint is the same, but no run can claim an issue: its
+    /// `blocked` signal has no answer and it has no `blocked` label.
+    Unclaimable,
     NoBoard,
     NoMarker,
     Changed,
@@ -196,6 +223,7 @@ impl Reason {
         match self {
             Reason::Same => "same",
             Reason::Red => "red",
+            Reason::Unclaimable => "unclaimable",
             Reason::NoBoard => "no-board",
             Reason::NoMarker => "no-marker",
             Reason::Changed => "changed",
@@ -207,8 +235,16 @@ impl Reason {
 /// Quick exit (`true`) or a full run, with the age of the last full run in
 /// minutes. A marker with a time that cannot be read is stale. A red `main`
 /// (`red`) is never a quick exit: `Reason::Red` takes the place of
-/// `Reason::Same`.
-pub fn decide(fp: &str, board: Option<&str>, now: i64, red: bool) -> (bool, Reason, Option<i64>) {
+/// `Reason::Same`. An issue that no run can claim (`unclaimable`) is never a
+/// quick exit too: `Reason::Unclaimable` takes the place of `Reason::Same`
+/// when `main` is not red.
+pub fn decide(
+    fp: &str,
+    board: Option<&str>,
+    now: i64,
+    red: bool,
+    unclaimable: bool,
+) -> (bool, Reason, Option<i64>) {
     let Some(body) = board else {
         return (false, Reason::NoBoard, None);
     };
@@ -223,6 +259,8 @@ pub fn decide(fp: &str, board: Option<&str>, now: i64, red: bool) -> (bool, Reas
         Some(minutes) if (0..BACKSTOP_HOURS * 60).contains(&minutes) => {
             if red {
                 (false, Reason::Red, age)
+            } else if unclaimable {
+                (false, Reason::Unclaimable, age)
             } else {
                 (true, Reason::Same, age)
             }
@@ -388,26 +426,26 @@ mod tests {
         }
         .render();
         assert_eq!(
-            decide(&snap.fp, Some(&b), t0 + 3600, snap.red),
+            decide(&snap.fp, Some(&b), t0 + 3600, snap.red, false),
             (false, Reason::Red, Some(60))
         );
         // The other reasons keep their word when main is red.
         assert_eq!(
-            decide("other", Some(&b), t0 + 3600, true),
+            decide("other", Some(&b), t0 + 3600, true, false),
             (false, Reason::Changed, Some(60))
         );
         assert_eq!(
-            decide(&snap.fp, Some(&b), t0 + 6 * 3600, true),
+            decide(&snap.fp, Some(&b), t0 + 6 * 3600, true, false),
             (false, Reason::Stale, Some(360))
         );
         assert_eq!(
-            decide(&snap.fp, None, t0, true),
+            decide(&snap.fp, None, t0, true, false),
             (false, Reason::NoBoard, None)
         );
         assert_eq!(Reason::Red.word(), "red");
         // A green main with the same fingerprint still skips.
         assert_eq!(
-            decide(&snap.fp, Some(&b), t0 + 3600, false),
+            decide(&snap.fp, Some(&b), t0 + 3600, false, false),
             (true, Reason::Same, Some(60))
         );
     }
@@ -425,31 +463,31 @@ mod tests {
         };
         let b = board("aa", full);
         assert_eq!(
-            decide("aa", Some(&b), t0 + 3600, false),
+            decide("aa", Some(&b), t0 + 3600, false, false),
             (true, Reason::Same, Some(60))
         );
         assert_eq!(
-            decide("bb", Some(&b), t0 + 3600, false),
+            decide("bb", Some(&b), t0 + 3600, false, false),
             (false, Reason::Changed, Some(60))
         );
         assert_eq!(
-            decide("aa", Some(&b), t0 + 6 * 3600, false),
+            decide("aa", Some(&b), t0 + 6 * 3600, false, false),
             (false, Reason::Stale, Some(360))
         );
         assert_eq!(
-            decide("aa", Some(&board("aa", "junk")), t0, false),
+            decide("aa", Some(&board("aa", "junk")), t0, false, false),
             (false, Reason::Stale, None)
         );
         assert_eq!(
-            decide("aa", Some(&b), t0 - 600, false),
+            decide("aa", Some(&b), t0 - 600, false, false),
             (false, Reason::Stale, Some(-10))
         );
         assert_eq!(
-            decide("aa", None, t0, false),
+            decide("aa", None, t0, false, false),
             (false, Reason::NoBoard, None)
         );
         assert_eq!(
-            decide("aa", Some("x"), t0, false),
+            decide("aa", Some("x"), t0, false, false),
             (false, Reason::NoMarker, None)
         );
         for r in [
@@ -462,5 +500,57 @@ mod tests {
         ] {
             assert!(!r.word().is_empty());
         }
+    }
+
+    #[test]
+    fn an_unclaimable_issue_is_never_a_quick_exit() {
+        // faberline/aw#801: the fingerprint is the same while nobody acts.
+        let t0 = epoch("2026-11-22T12:00:00Z").unwrap();
+        let b = Marker {
+            fp: "aa".into(),
+            full: "2026-11-22T12:00:00Z".into(),
+        }
+        .render();
+        assert_eq!(
+            decide("aa", Some(&b), t0 + 3600, false, true),
+            (false, Reason::Unclaimable, Some(60))
+        );
+        assert_eq!(Reason::Unclaimable.word(), "unclaimable");
+        // A red main keeps its own reason, and the other reasons do not change.
+        assert_eq!(
+            decide("aa", Some(&b), t0 + 3600, true, true),
+            (false, Reason::Red, Some(60))
+        );
+        assert_eq!(
+            decide("bb", Some(&b), t0 + 3600, false, true),
+            (false, Reason::Changed, Some(60))
+        );
+    }
+
+    #[test]
+    fn an_unblocked_issue_with_an_unanswered_blocked_signal_is_unclaimable() {
+        let signal = CommentFact {
+            body: "<!-- aw:signal stage=tdd agent=claude outcome=blocked -->\nwaits".into(),
+            created_at: "2026-11-30T13:39:00Z".into(),
+        };
+        let answer = CommentFact {
+            body: "desk: the blockers are closed.".into(),
+            created_at: "2026-12-01T14:00:00Z".into(),
+        };
+        let open = issue(397, &["stage:tdd", "agent:claude", "p1"], "t");
+        assert!(may_be_unclaimable(&open));
+        assert!(unclaimable(&open, std::slice::from_ref(&signal)));
+        assert!(!unclaimable(&open, &[signal.clone(), answer]));
+        assert!(!unclaimable(&open, &[]));
+        let blocked = issue(398, &["stage:tdd", "agent:claude", "blocked"], "t");
+        assert!(!may_be_unclaimable(&blocked));
+        assert!(!unclaimable(&blocked, std::slice::from_ref(&signal)));
+        assert!(!may_be_unclaimable(&issue(1, &["decision"], "t")));
+        assert!(!may_be_unclaimable(&issue(2, &["stage:done"], "t")));
+        assert!(!may_be_unclaimable(&issue(
+            3,
+            &["stage:spec", "status"],
+            "t"
+        )));
     }
 }

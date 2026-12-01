@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::process::Command;
 
 use aw::application::supervise::{board_title, check};
-use aw::domain::desk::facts::{IssueFact, RepoFacts, RunFact};
+use aw::domain::desk::facts::{CommentFact, IssueFact, RepoFacts, RunFact};
 use aw::domain::desk::ports::ReadError;
 use aw::domain::supervise::{Marker, SuperviseSource};
 use aw::infrastructure::desk::{Api, GhDesk};
@@ -16,6 +16,8 @@ struct Source {
     fail: Option<&'static str>,
     /// The result of the newest `ci.yml` run of `main`, when there is one.
     main: Option<&'static str>,
+    /// The labels and the comment bodies of issue 397, when it is open.
+    stuck: Option<(&'static [&'static str], &'static [&'static str])>,
 }
 
 impl SuperviseSource for Source {
@@ -25,11 +27,17 @@ impl SuperviseSource for Source {
         }
         Ok(RepoFacts {
             repo: repo.into(),
-            issues: vec![IssueFact {
+            issues: std::iter::once(IssueFact {
                 number: 1,
                 labels: vec!["stage:spec".into()],
                 ..IssueFact::default()
-            }],
+            })
+            .chain(self.stuck.map(|(labels, _)| IssueFact {
+                number: 397,
+                labels: labels.iter().map(|l| l.to_string()).collect(),
+                ..IssueFact::default()
+            }))
+            .collect(),
             main_runs: self
                 .main
                 .iter()
@@ -57,6 +65,23 @@ impl SuperviseSource for Source {
             return Err("board failed".into());
         }
         Ok(self.board.clone())
+    }
+    fn comments(&self, _: &str, number: u64) -> Result<Vec<CommentFact>, ReadError> {
+        if self.fail == Some("comments") {
+            return Err("comments failed".into());
+        }
+        let bodies = match self.stuck {
+            Some((_, bodies)) if number == 397 => bodies,
+            _ => &[],
+        };
+        Ok(bodies
+            .iter()
+            .enumerate()
+            .map(|(i, body)| CommentFact {
+                body: (*body).into(),
+                created_at: format!("2026-11-18T0{i}:00:00Z"),
+            })
+            .collect())
     }
 }
 
@@ -178,7 +203,7 @@ fn a_green_main_with_the_same_fingerprint_is_still_a_quick_exit() {
 
 #[test]
 fn a_read_error_is_an_error() {
-    for part in ["facts", "running", "board"] {
+    for part in ["facts", "running", "board", "comments"] {
         let err = run(&Source {
             board: None,
             fail: Some(part),
@@ -186,6 +211,63 @@ fn a_read_error_is_an_error() {
         })
         .unwrap_err();
         assert_eq!(err, format!("{part} failed"));
+    }
+}
+
+const TDD_BLOCKED: &str = "<!-- aw:signal stage=tdd agent=claude outcome=blocked -->\nwaits";
+
+/// The check with issue 397 on the board, and a board marker of the same
+/// fingerprint from a full run 116 minutes ago.
+fn with_issue(
+    labels: &'static [&'static str],
+    bodies: &'static [&'static str],
+) -> aw::application::supervise::Check {
+    let stuck = Some((labels, bodies));
+    let first = run(&Source {
+        stuck,
+        ..Source::default()
+    })
+    .unwrap();
+    let marker = Marker {
+        fp: first.fp,
+        full: "2026-11-18T09:10:40Z".into(),
+    };
+    run(&Source {
+        board: Some(marker.render()),
+        stuck,
+        ..Source::default()
+    })
+    .unwrap()
+}
+
+#[test]
+fn an_unclaimable_issue_with_the_same_fingerprint_is_a_full_run() {
+    // faberline/aw#801: faberline/kit#397 had `stage:tdd`, no `blocked` and
+    // an unanswered `blocked` signal for 21 hours.
+    let stuck = with_issue(&["stage:tdd", "agent:claude", "p1"], &[TDD_BLOCKED]);
+    assert!(!stuck.quick, "{stuck}");
+    assert_eq!(stuck.reason.word(), "unclaimable");
+    assert_eq!(stuck.unclaimable, [397]);
+    assert!(
+        stuck.to_string().starts_with("full reason=unclaimable fp="),
+        "{stuck}"
+    );
+    assert!(stuck.to_string().ends_with(" unclaimable=397"), "{stuck}");
+}
+
+#[test]
+fn an_answered_or_a_blocked_issue_is_still_a_quick_exit() {
+    let answered = with_issue(
+        &["stage:tdd", "agent:claude"],
+        &[TDD_BLOCKED, "desk: the blockers are closed."],
+    );
+    let labelled = with_issue(&["stage:tdd", "agent:claude", "blocked"], &[TDD_BLOCKED]);
+    let no_signal = with_issue(&["stage:tdd", "agent:claude"], &[]);
+    for ok in [answered, labelled, no_signal] {
+        assert!(ok.quick, "{ok}");
+        assert_eq!(ok.reason.word(), "same");
+        assert!(ok.unclaimable.is_empty());
+        assert!(ok.to_string().ends_with(" unclaimable=none"), "{ok}");
     }
 }
 
@@ -218,7 +300,14 @@ fn gh_reads_running_runs_and_the_board() {
         r#"[{"title":"status(x)","body":"no"},{"title":"status(r)","body":"B"},{"title":"status(s)","body":null}]"#
             .to_string(),
     );
+    m.insert(
+        "repos/o/r/issues/397/comments?sort=created".to_string(),
+        r#"[{"body":"waits","created_at":"2026-11-30T13:39:00Z"}]"#.to_string(),
+    );
     let desk = GhDesk::with_api(Paths(m));
+    let comments = SuperviseSource::comments(&desk, "o/r", 397).unwrap();
+    assert_eq!(comments.len(), 1);
+    assert_eq!(comments[0].body, "waits");
     assert_eq!(desk.running("o/r").unwrap(), ["5", "9", "7"]);
     assert_eq!(
         desk.board("o/aw", "status(r)").unwrap().as_deref(),
@@ -230,6 +319,7 @@ fn gh_reads_running_runs_and_the_board() {
     );
     assert_eq!(desk.board("o/aw", "status(z)").unwrap(), None);
     assert!(desk.running("o/none").is_err());
+    assert!(SuperviseSource::comments(&desk, "o/r", 4).is_err());
     assert!(SuperviseSource::facts(&desk, "o/none").is_err());
 }
 

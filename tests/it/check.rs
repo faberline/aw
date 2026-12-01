@@ -317,3 +317,72 @@ fn desk_issues_are_not_waiting_for_triage() {
         Verdict::NoWork(NoWork::EmptyQueue)
     );
 }
+
+#[test]
+fn an_unblocked_issue_with_an_unanswered_blocked_signal_has_its_own_line() {
+    // faberline/aw#801: `blocked` was removed with no comment, so no claim
+    // takes the issue. The check names it; the claim rule does not change.
+    let w = World::new();
+    w.tracker.issue(397, &["agent:other", "stage:tdd", "p1"]);
+    w.tracker.add_comment(
+        397,
+        &signal(Stage::Tdd, Outcome::Blocked),
+        "2026-01-01T00:00:00Z",
+    );
+    w.tracker.issue(398, &["agent:other", "stage:tdd"]);
+    let c = check(w.services(), "other", Some(Stage::Tdd), &[], &[]).unwrap();
+    assert_eq!(c.unclaimable, [(397, Stage::Tdd)]);
+    assert_eq!(
+        c.to_string(),
+        "work stage=tdd reason=claim issue=398 review_waiting=0 tdd_waiting=2\n\
+         unclaimable #397 stage=tdd reason=blocked-signal-unanswered"
+    );
+    // The check of another stage does not name it. A check of all stages does.
+    let spec = check(w.services(), "other", Some(Stage::Spec), &[], &[]).unwrap();
+    assert!(spec.unclaimable.is_empty());
+    let all = check(w.services(), "other", None, &[], &[]).unwrap();
+    assert_eq!(all.unclaimable, [(397, Stage::Tdd)]);
+    // A real claim still passes it over.
+    match claim_with(w.services(), "other", Some(Stage::Tdd), &[], &[], false).unwrap() {
+        ClaimOutcome::Claimed(c) => assert_eq!(c.issue, 398),
+        ClaimOutcome::Nothing(why) => panic!("{why}"),
+    }
+}
+
+#[test]
+fn an_answer_or_the_blocked_label_ends_the_unclaimable_line() {
+    let w = World::new();
+    w.tracker.issue(397, &["agent:other", "stage:tdd"]);
+    w.tracker.add_comment(
+        397,
+        &signal(Stage::Tdd, Outcome::Blocked),
+        "2026-01-01T00:00:00Z",
+    );
+    let stuck = check(w.services(), "other", Some(Stage::Tdd), &[], &[]).unwrap();
+    assert_eq!(stuck.verdict, Verdict::NoWork(NoWork::PassedOver));
+    assert_eq!(stuck.unclaimable, [(397, Stage::Tdd)]);
+    w.tracker.add_comment(
+        397,
+        "desk: the blockers are closed.",
+        "2026-01-02T00:00:00Z",
+    );
+    let answered = check(w.services(), "other", Some(Stage::Tdd), &[], &[]).unwrap();
+    assert_eq!(
+        answered.verdict,
+        Verdict::Claim {
+            issue: 397,
+            stage: Stage::Tdd
+        }
+    );
+    assert!(answered.unclaimable.is_empty());
+
+    let w = World::new();
+    w.tracker.issue(5, &["agent:other", "stage:tdd", "blocked"]);
+    w.tracker.add_comment(
+        5,
+        &signal(Stage::Tdd, Outcome::Blocked),
+        "2026-01-01T00:00:00Z",
+    );
+    let blocked = check(w.services(), "other", Some(Stage::Tdd), &[], &[]).unwrap();
+    assert!(blocked.unclaimable.is_empty());
+}

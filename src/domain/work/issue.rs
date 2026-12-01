@@ -208,6 +208,24 @@ pub fn awaiting_report(stage: Stage, agent: &str, comments: &[Comment]) -> bool 
         || desk_sent_back(comments)
 }
 
+/// The stage of an open issue that no run can claim (faberline/aw#801). The
+/// issue has one `stage:*` label and no `blocked` label, its newest signal
+/// is `blocked` of that stage from the agent of its `agent:*` label, and no
+/// comment of a person or the desk is newer. The `blocked` label was removed
+/// with no answer comment, so [`awaiting_report`] is false for every claim.
+pub fn unanswered_blocked_signal(labels: &[String], comments: &[Comment]) -> Option<Stage> {
+    if labels.iter().any(|l| l == "blocked") {
+        return None;
+    }
+    let stage = Stage::from_labels(labels)?;
+    let (_, s) = latest_signal_at(comments)?;
+    let unanswered = s.stage == stage
+        && s.outcome == Outcome::Blocked
+        && labels.contains(&agent_label(&s.agent))
+        && !awaiting_report(stage, &s.agent, comments);
+    unanswered.then_some(stage)
+}
+
 /// The marker of a comment that sends an issue back to the stage of its
 /// label.
 pub const SENT_BACK_MARKER: &str = "<!-- aw:sent-back -->";
@@ -450,6 +468,51 @@ mod tests {
             ),
         ];
         assert!(!awaiting_report(Stage::Spec, "claude", &only_aw));
+    }
+
+    #[test]
+    fn an_unblocked_issue_with_an_unanswered_blocked_signal_is_unclaimable() {
+        // faberline/kit#397: `blocked` was removed with no comment.
+        let l = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        let blocked = [comment(SPEC_BLOCKED, "2026-11-08T16:10:00Z")];
+        let open = l(&["stage:spec", "agent:claude", "p1"]);
+        assert_eq!(
+            unanswered_blocked_signal(&open, &blocked),
+            Some(Stage::Spec)
+        );
+        // A claim mark after the signal is not an answer.
+        let marked = [
+            comment(SPEC_BLOCKED, "2026-11-08T16:10:00Z"),
+            comment(
+                "<!-- aw:claim stage=spec agent=claude branch=- pr=- at=1800000000 -->",
+                "2026-11-08T17:00:00Z",
+            ),
+        ];
+        assert_eq!(unanswered_blocked_signal(&open, &marked), Some(Stage::Spec));
+        // The label `blocked` is the usual state: it waits for an answer.
+        let labelled = l(&["stage:spec", "agent:claude", "blocked"]);
+        assert_eq!(unanswered_blocked_signal(&labelled, &blocked), None);
+        // An answer, a desk comment or no signal: a claim can take it.
+        let answered = [
+            comment(SPEC_BLOCKED, "2026-11-08T16:10:00Z"),
+            comment("desk: the blockers are closed.", "2026-11-08T18:00:00Z"),
+        ];
+        assert_eq!(unanswered_blocked_signal(&open, &answered), None);
+        assert_eq!(unanswered_blocked_signal(&open, &[]), None);
+        // Another stage or another agent can claim it.
+        let tdd = l(&["stage:tdd", "agent:claude"]);
+        assert_eq!(unanswered_blocked_signal(&tdd, &blocked), None);
+        let other = l(&["stage:spec", "agent:other"]);
+        assert_eq!(unanswered_blocked_signal(&other, &blocked), None);
+        // A `ready` signal, no stage label, or `stage:done`.
+        let ready = [comment(SPEC_READY, "2026-11-08T16:10:00Z")];
+        assert_eq!(unanswered_blocked_signal(&open, &ready), None);
+        assert_eq!(
+            unanswered_blocked_signal(&l(&["agent:claude"]), &blocked),
+            None
+        );
+        let done = l(&["stage:spec", "stage:done", "agent:claude"]);
+        assert_eq!(unanswered_blocked_signal(&done, &blocked), None);
     }
 
     #[test]

@@ -10,7 +10,10 @@ user-invocable: true
 
 Run `aw claim --check --agent claude --repo <owner>/<name> --stage <stage>`
 (`aw` 0.7.79 or newer). It writes nothing, uses the selection and
-backpressure rules of `aw claim`, and prints one line.
+backpressure rules of `aw claim`, and prints one line. Read only that first
+line. Since `aw` 0.7.84 a line `unclaimable #<n> ...` can follow for each
+issue without `blocked` whose `blocked` signal has no answer: it is for the
+supervisor (G87), and it does not change the exit code.
 
 - Exit 2, `no-work ... reason=<empty-queue|backpressure|all-blocked|passed-over>`:
   do not read the rest. Final answer: `no work: <stage> <repo> <reason>`. Stop.

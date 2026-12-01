@@ -1,6 +1,6 @@
 //! The source of `aw supervise --check`: GET calls through `gh api` only.
 
-use crate::domain::desk::facts::RepoFacts;
+use crate::domain::desk::facts::{CommentFact, RepoFacts};
 use crate::domain::desk::ports::{DeskSource, ReadError};
 use crate::domain::supervise::SuperviseSource;
 use crate::infrastructure::desk::{Api, GhDesk};
@@ -28,5 +28,9 @@ impl<A: Api> SuperviseSource for GhDesk<A> {
             .iter()
             .find(|r| r["title"].as_str() == Some(title))
             .map(|r| r["body"].as_str().unwrap_or("").to_string()))
+    }
+
+    fn comments(&self, repo: &str, number: u64) -> Result<Vec<CommentFact>, ReadError> {
+        self.issue_comments(repo, number)
     }
 }

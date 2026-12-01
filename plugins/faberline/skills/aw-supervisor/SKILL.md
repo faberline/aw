@@ -8,14 +8,15 @@ user-invocable: true
 
 ## Quick exit
 
-Do this before you read the rest of this file. It needs `aw` 0.7.80 or newer. `aw` 0.7.83 or newer never says `quick` while a workflow of `main` is red. With an older `aw`, or when `aw supervise` is an unknown command, skip it and run in full.
+Do this before you read the rest of this file. It needs `aw` 0.7.80 or newer. `aw` 0.7.83 or newer never says `quick` while a workflow of `main` is red. `aw` 0.7.84 or newer never says `quick` while an issue is unclaimable (G87). With an older `aw`, or when `aw supervise` is an unknown command, skip it and run in full.
 
 1. Run `aw supervise --check --repo <owner>/<repo>` (from the routine prompt). It reads through REST and writes nothing. Exit 0 is `quick`, exit 2 is `full`, exit 1 is an error.
 2. `quick`: the state fingerprint is the one in the board and the last full run is under 6 hours old. Do only this, then stop and do not read the rest of this file:
    - Read the body of the board `status(<repo>)` (step 10). Replace the time after `更新：` with `date -u` of this run. Change nothing else, the marker line included. PATCH the body from a file (G22, G26).
    - Final answer, one line: `快速結束：沒有變化（<fp>）`.
-3. `full`, an error, or no marker in the board: run the whole skill. The first line starts with `full reason=` and gives the reason: `no-board`, `no-marker`, `changed`, `stale` or `red`.
+3. `full`, an error, or no marker in the board: run the whole skill. The first line starts with `full reason=` and gives the reason: `no-board`, `no-marker`, `changed`, `stale`, `red` or `unclaimable`.
    `full reason=red` means: the fingerprint is the one in the board, but the newest run of a workflow of `main` failed. A red `main` has work that only time brings, for example the rerun of G15 after the one-hour hold, so the run is full each time until `main` is green (faberline/aw#793).
+   `full reason=unclaimable` means: the fingerprint is the one in the board, but no run can claim an issue. Since `aw` 0.7.84 the line ends with `unclaimable=<issue numbers>` or `unclaimable=none`. Use G87 (below) for each number, also when the reason is another one.
 4. At the end of a full run, after your last write, run the check again and write its `fp` in the board (step 10) as `<!-- aw:supervise fp=<fp> full=<UTC time> -->`, with `date -u +%Y-%m-%dT%H:%M:%SZ`. The second run counts your own writes. If the second check fails, write no marker: the next run is a full run.
 
 The fingerprint covers: the main commit and the result of its workflows (G28), the count of `stage:spec`, `stage:tdd` and `stage:review` issues, `blocked` issues with their update times and their closed blockers (G10, G53), `decision`, `pipeline` and `needs-human` issues with their update times (G21, G54), queued and running runs, and open pull requests with their update time, merge state and failed checks. The UTC day changes at 04:00 (a full run each day, for G47). The fingerprint cannot see: a time-based item (stuck stage, quiet routine, slow queue), a comment on an issue that has no control label, and the check of a pull request that stays green. A full run at least every 6 hours covers them.
@@ -93,7 +94,10 @@ Another exception: G85 (below) lets you add `stage:spec`, `agent:claude` and, wh
 The routine prompt must list the G85 label writes; without them, G85 does not run, and the label change goes to the desk.
 Another exception: G86 (below) lets you update one time the branch of a review pull request that is behind and whose failed check is fixed on the default branch, and move its issue from `stage:review` back to `stage:tdd` when the check fails again on the new head.
 The routine prompt must list the G86 writes; without them, G86 does not run, and the item goes to the desk.
+Another exception: G87 (below) lets you add `blocked` again to an issue that no run can claim, when you cannot name the answer to its `blocked` signal.
+The routine prompt must list the G87 label write; without it, that part of G87 does not run, and the label change goes to the desk.
 G74 (an answered decision) adds no write: it stops one.
+G88 (an acceptance conflict that a split wrote) adds no write: it sets the type of a decision.
 G81 (a coverage answer) uses the G54 writes. G84 (a decision that names a tdd branch) adds no write.
 G25 (ghost runs) and G27 (the CI queue tracker) do not add writes. G27 only adds comments on faberline/aw#372.
 
@@ -194,6 +198,8 @@ Look only at these:
 - ae. Items and decisions that name a branch for the tdd work of an issue (G84, below).
 - af. Open issues with no `stage:*`, no `agent:*` and no `blocked` label (G85, below).
 - ag. Issues in `stage:review` whose pull request is behind the default branch and has a failed check (G86, below).
+- ah. In a full run: issues with a `stage:*` label and no `blocked` label whose newest signal is `blocked` with no answer (G87, below).
+- ai. A `blocked` signal on a child of a split whose acceptance criteria are in conflict (G88, below).
 
 ### 5. Find root causes before you act
 
@@ -307,6 +313,7 @@ It has this format:
   A coverage answer that keeps the acceptance is a G54 item: you execute it, and it gets no `decision` issue (G81).
   An item that names a branch for the tdd work of an issue must have the pull request lines of G84 in its `執行清單`.
   A label change that G85 allows gets no `decision` issue: you execute it (G85).
+  A conflict between acceptance criteria that a split wrote on a child issue is `中控可決定` and gets no `needs-human`, when the four checks of G88 pass. You do not execute it: the desk decides (G88).
 - The repository and links to each issue or pull request.
 - What is blocked, since when, and what else it blocks.
 - The facts the owner needs.
@@ -784,6 +791,7 @@ Do not answer the question on the issue yourself and do not change the labels.
 The exceptions are G21 and G54 (below).
 When the signal has a recommendation, test the item against G54 before you open a `decision` issue.
 When the recommended option is only a wait, open no `decision` issue: use G66 (below).
+When the issue is a child of a split and the signal reports a conflict between its acceptance criteria, test the item against G88 (below) before you set the type.
 
 Example failure: lumen#323 (22:21Z) and lumen#324 (22:27Z) on 2026-11-11.
 Each got a spec `blocked` signal with "Decision needed" and a recommendation.
@@ -805,7 +813,7 @@ Do not open a `decision` issue for this.
 This rule has limits:
 
 - It applies only to an issue that this run created for a red `main`.
-- Do not add or change a `stage:*`, `agent:*` or `expedite` label on any other issue. G21, G41, G54, G76, G80, G83, G85 and G86 are the only other label changes.
+- Do not add or change a `stage:*`, `agent:*` or `expedite` label on any other issue. G21, G41, G54, G76, G80, G83, G85, G86 and G87 are the only other label changes.
 - When the fix needs a choice between two options, open a `decision` issue as before (step 5).
 
 #### A release blocker (expedite by decision)
@@ -2069,6 +2077,55 @@ In a later pass, read the check runs of the new head when its runs are finished 
 
 Do not change any other label. Do not use this rule for an issue in another stage, or for a pull request that is not behind: a failed check on a current head is for the review run, and G15 has the rerun for a runner or network failure.
 The routine prompt must list the G86 writes: the branch update, and the change from `stage:review` to `stage:tdd`. Without them, G86 does not run: send the item to the desk as a `中控可決定` item with the pull request, the failed job and the fix on the default branch.
+
+### A `blocked` signal with no answer on an issue without `blocked` (G87)
+
+`aw claim` passes over an issue whose newest signal is `blocked` of its stage, until a comment that is not an `aw` comment follows the signal. That comment is the answer. When someone removes the label `blocked` and posts no comment, the issue looks open for work, but no run can claim it (evidence, 2026-12-01: faberline/aw#801. faberline/kit#397 had `stage:tdd`, `p1` and no `blocked` label from 2026-11-30 16:47 UTC. Its newest signal was a tdd `blocked` signal of 13:39 UTC, and no comment was newer. No tdd run took it for 21 hours. The board said that the tdd queue worked in order).
+
+Such an issue is unclaimable. It has all of these:
+
+1. It is open. It has one `stage:spec`, `stage:tdd` or `stage:review` label, an `agent:*` label, and no `blocked` label.
+2. Its newest `aw` signal has the outcome `blocked`, the stage of the label and the agent of the label.
+3. No comment after that signal is the comment of a person or the desk. A signal comment and a claim comment of `aw` are not answers.
+
+Find them in each full run. Since `aw` 0.7.84 the line of `aw supervise --check` ends with `unclaimable=<issue numbers>` or `unclaimable=none`, and the check says `full reason=unclaimable` when the fingerprint is the same. `aw claim --check` prints one line `unclaimable #<n> stage=<stage> reason=blocked-signal-unanswered` for each one. With an older `aw`, read the comments of each issue that has check 1.
+
+For each unclaimable issue, read the labels, the signal and the comments again in this pass (G19, G24). Then do one of these:
+
+- You can name the answer. This needs one of two facts, with a link:
+  - every blocker that the signal or the `Waits for:` line names is closed with `state_reason` `completed` (G24). A blocker that a split closed is not completed: use G77 first;
+  - a desk decision is posted on the `decision` issue of faberline/aw that links the issue, and it is newer than the signal. It selects one option.
+
+  Then post one comment on the issue. It starts with `desk:`. It states the answer in one or two lines, with the link of each closed blocker or of the decision comment, and ends with `(G87)`. Do not change a label. A tdd, spec or review claim takes the issue after this comment. When the decision has more writes in its `執行清單` than this answer, it is a G21 or G54 item: use that rule.
+- Every other case: add the label `blocked` again. Post no comment on the issue: a comment after the signal reads as an answer, and the plan step of a spec run would take the issue. Ask in the `decision(<repo>)` issue of faberline/aw: search first (step 6), and add one item with the link of the issue, the link and the time of the signal, the question of the signal and the `執行清單` (G20). Set the type as step 8 says.
+
+Read the labels and the comments back (G26). Run `aw supervise --check` again at the end of the run, as the quick exit says: the issue is not in `unclaimable=` then. Write one line for each issue on the board under `這一輪做了什麼`, with the link.
+Do this for at most 5 issues in one run. Write the rest on the board for the next run.
+Do not claim the issue, do not answer a question of product direction yourself, and do not remove `blocked` under this rule.
+The routine prompt must list the G87 label write (add `blocked`). Without it, post the `desk:` answer comment where you can name the answer, and send the other issues to the desk as a `中控可決定` item whose `執行清單` adds `blocked`.
+
+### An acceptance conflict that a split wrote (G88)
+
+"Keep the acceptance as written" (G54) says that an option that makes an acceptance criterion smaller is `類型：需要使用者`. The reason is that the issue text is the acceptance that the owner accepted.
+That reason does not hold for criteria that a spec split wrote on a child issue. The owner and the desk did not write them (evidence, 2026-12-01: faberline/aw#801. faberline/aw#800 was the decision for faberline/core#726. Two acceptance criteria of that child were in conflict for the legacy output. The spec split of faberline/core#722 wrote them. One option kept every existing test and the fixed-byte contract. The supervisor wrote the item as `類型：需要使用者`, because no option kept each criterion. The desk decided option A in one step. It cost no money and changed no product direction).
+
+The item is `類型：中控可決定`, and its `decision` issue gets no `needs-human` for it, when all of these are true. Read each one in this pass (G14, G19, G24):
+
+1. The body of the issue starts with the marker `<!-- aw:child parent=<n> -->`.
+2. The split wrote the criteria that are in conflict. Read the split signal of the parent and the body of the parent as the owner or the desk wrote it (the body before the split, and each `desk:` comment). The criteria are not there, in words or in meaning. When the parent has one of them, or a `desk:` comment or an owner comment confirmed one, this rule does not apply.
+3. The recommended option keeps every existing test and every public contract unchanged: no test is deleted, skipped or made weaker (G45), and no public interface, output format or frozen contract changes. It only narrows a criterion of the child, so that the two criteria agree.
+4. There is no payment, no tag and no change of product direction (G62, checks 2 to 4).
+
+Write the item with these parts:
+
+- the two criteria as written, with the link of the split signal (`shown: <link>`);
+- one line that says that the parent body does not have them (`shown: <link of the parent>`);
+- the recommended option first (G3): the new text of the narrowed criterion, and what does not change (`測試：不變`, `公開合約：不變`, `費用：0`, `標籤：無`, `方向：不變`);
+- the `執行清單`: the edit of the criterion in the body of the child, the answer comment that starts with `desk:`, and the label `blocked` to remove.
+
+Do not execute this item under G21 or G54, and do not edit the criterion yourself: an option that narrows a criterion stays outside G54. The desk decides and does the writes.
+The item stays `類型：需要使用者` when a check above is `not shown`, when the narrowed criterion removes a case that a test of the default branch covers, or when the criterion is a milestone exit condition.
+This rule adds no write. The routine prompt needs no new line.
 
 ### A runner label that GitHub retired (G51)
 

@@ -246,6 +246,9 @@ A routine works on an issue only through the `aw` CLI: `aw claim`, the work, `aw
 **Other labels.** `p0` to `p3` set the priority. `blocked` means that no routine claims the issue.
 `ci-fix` repairs a red required check on `main`. `bar` marks work inside the internal-use bar. `expedite` moves an issue to the front.
 A blocked issue names its wait in a line `Waits for: #N`.
+When you remove `blocked`, always post a comment that starts with `desk:` on the issue in the same step. The comment states the answer to the `blocked` signal, with links.
+Without it, no run can claim the issue: `aw claim` passes over an issue whose newest signal is `blocked` until a comment follows the signal (faberline/aw#801: faberline/kit#397 waited 21 hours).
+`aw claim --check` prints a line `unclaimable #N ...` for such an issue, and `aw supervise --check` gives `full reason=unclaimable` (aw 0.7.84). The supervisor answers it or adds `blocked` again (G87).
 
 **Routines.** Each cloud repository has one routine for each stage and one supervisor.
 The spec, review and supervisor routines run one time in 3 hours, in UTC. The hours of spec and supervisor are 0, 3, 6 and so on, and the review hours are two hours later.
@@ -255,7 +258,7 @@ A repository with a priority can have a second tdd or review routine.
 
 **Quick exit.** A routine first asks `aw` if there is work:
 
-- `aw claim --check --agent claude --repo <owner>/<name> --stage <stage>` prints `work ...` (exit 0) or `no-work ... reason=<...>` (exit 2). It writes nothing.
+- `aw claim --check --agent claude --repo <owner>/<name> --stage <stage>` prints `work ...` (exit 0) or `no-work ... reason=<...>` (exit 2). It writes nothing. After that line it prints one line `unclaimable #N stage=<stage> reason=blocked-signal-unanswered` for each issue that no run can claim.
 - `aw supervise --check --repo <owner>/<name>` prints `quick ...` (exit 0) or `full reason=<...>` (exit 2). It writes nothing.
 
 You can run the two commands yourself to see what a routine will do.
@@ -313,9 +316,9 @@ Only the tdd routines run one time each hour. The spec, review and supervisor ro
 | --- | --- |
 | `main` is red | Read the failed job log. Look for an open issue with the same failure. If there is none, open one with `stage:spec`, `ci-fix` and a priority. A failure of infrastructure (a download error, a lost node): rerun only the failed jobs, one time, if the rerun costs nothing. Never mark a red `main` as accepted. |
 | New security advisory | Read the advisory and the dependency tree. Sweep every `Cargo.lock` of each repository (`git ls-files '*Cargo.lock'`), not only the root: a workspace in a subfolder has its own lock file. Open a fix issue with `stage:spec` and `expedite`. Do not add an ignore entry to pass the check. |
-| A blocked chain | Follow `Waits for:` to the first issue that is not blocked. If the cause is gone, write the evidence in a comment and remove `blocked`. If the cause is in another repository, link the two issues. If the chain ends at the owner, see "needs the owner". |
+| A blocked chain | Follow `Waits for:` to the first issue that is not blocked. If the cause is gone, write the evidence in a comment that starts with `desk:` and remove `blocked` in the same step. If the cause is in another repository, link the two issues. If the chain ends at the owner, see "needs the owner". |
 | An empty queue | Say why it is empty. Compare the repository with the internal-use bar and the 1.0.0 standard (aw#384). Open one issue for each gap. With no gap, prepare a release proposal. The supervisor opens the release readiness issue itself (G71). A board that says `總結：正常` for an empty queue is a supervisor defect. `main` counts as green only when the newest `ci` run of the newest `main` commit is `completed/success` (G73). |
-| A stage with work and no claim | Run `aw claim --check` for that stage. `backpressure` is normal. `all-blocked` is a blocked chain. With `work` and no run for more than 6 hours, the routine is quiet: see section 6. |
+| A stage with work and no claim | Run `aw claim --check` for that stage. `backpressure` is normal. `all-blocked` is a blocked chain. With `work` and no run for more than 6 hours, the routine is quiet: see section 6. A line `unclaimable #N` names an issue without `blocked` whose `blocked` signal has no answer: post the `desk:` answer comment, or add `blocked` again. |
 | A decision issue with a recommendation | Verify the facts in the issue. Select the recommendation. Write the decision and the list of actions in a comment. Do the actions. Close the issue. Then find why the supervisor did not execute it. |
 | A decision issue with no recommendation | Verify the facts and make your own recommendation. If it costs nothing and changes no product direction, decide. If not, it needs the owner. |
 | An issue that needs the owner | Make the question short: the facts, at most two choices, your recommendation, and the cost in TWD if there is one. Add `needs-human`. Add it to the open questions in `status(desk)`. Continue the patrol. |

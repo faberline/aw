@@ -94,14 +94,18 @@ impl<A: Api> GhDesk<A> {
                 comments: Vec::new(),
             };
             if issue.blocked() {
-                issue.comments = self.comments(repo, issue.number)?;
+                issue.comments = self.issue_comments(repo, issue.number)?;
             }
             issues.push(issue);
         }
         Ok(issues)
     }
 
-    fn comments(&self, repo: &str, number: u64) -> Result<Vec<CommentFact>, ReadError> {
+    pub(crate) fn issue_comments(
+        &self,
+        repo: &str,
+        number: u64,
+    ) -> Result<Vec<CommentFact>, ReadError> {
         let rows = self.rows(&format!(
             "repos/{repo}/issues/{number}/comments?sort=created"
         ))?;
