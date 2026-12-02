@@ -386,3 +386,43 @@ fn an_answer_or_the_blocked_label_ends_the_unclaimable_line() {
     let blocked = check(w.services(), "other", Some(Stage::Tdd), &[], &[]).unwrap();
     assert!(blocked.unclaimable.is_empty());
 }
+
+#[test]
+fn an_unreadable_wait_target_is_named_in_the_no_work_line() {
+    // faberline/aw#804: the tape review run could not read faberline/core#705
+    // and said only "no work".
+    let w = World::new();
+    w.tracker.issue(215, &["agent:other", "stage:review"]);
+    w.tracker
+        .bodies
+        .borrow_mut()
+        .insert(215, "Waits for: faberline/core#705".into());
+    w.tracker
+        .foreign_unreadable
+        .borrow_mut()
+        .push("faberline/core#705".into());
+    let c = check(w.services(), "other", Some(Stage::Review), &[], &[]).unwrap();
+    assert!(!c.has_work());
+    assert_eq!(c.unreadable_wait, [(215, "faberline/core#705".to_string())]);
+    let line = c.to_string();
+    assert!(
+        line.starts_with("no-work stage=review reason=passed-over"),
+        "{line}"
+    );
+    assert!(
+        line.ends_with(" unreadable_wait=215 (faberline/core#705)"),
+        "{line}"
+    );
+    // A real claim also says it.
+    match claim_with(w.services(), "other", Some(Stage::Review), &[], &[], false).unwrap() {
+        ClaimOutcome::Nothing(why) => {
+            assert!(why.contains("#215 (faberline/core#705)"), "{why}");
+        }
+        ClaimOutcome::Claimed(_) => panic!("must not claim"),
+    }
+    // A readable closed target is no wait, and no word is printed.
+    w.tracker.foreign_unreadable.borrow_mut().clear();
+    let ok = check(w.services(), "other", Some(Stage::Review), &[], &[]).unwrap();
+    assert!(ok.unreadable_wait.is_empty());
+    assert!(!ok.to_string().contains("unreadable_wait"));
+}

@@ -18,6 +18,12 @@ struct Source {
     main: Option<&'static str>,
     /// The labels and the comment bodies of issue 397, when it is open.
     stuck: Option<(&'static [&'static str], &'static [&'static str])>,
+    /// The body of issue 1 (`stage:spec`).
+    body: &'static str,
+    /// The targets (`repo#n`) that are open; other targets are closed.
+    open: &'static [&'static str],
+    /// The targets that cannot be read.
+    denied: &'static [&'static str],
 }
 
 impl SuperviseSource for Source {
@@ -29,6 +35,7 @@ impl SuperviseSource for Source {
             repo: repo.into(),
             issues: std::iter::once(IssueFact {
                 number: 1,
+                body: self.body.into(),
                 labels: vec!["stage:spec".into()],
                 ..IssueFact::default()
             })
@@ -65,6 +72,13 @@ impl SuperviseSource for Source {
             return Err("board failed".into());
         }
         Ok(self.board.clone())
+    }
+    fn issue_is_open(&self, repo: &str, number: u64) -> Result<bool, ReadError> {
+        let key = format!("{repo}#{number}");
+        if self.denied.contains(&key.as_str()) {
+            return Err("HTTP 403".into());
+        }
+        Ok(self.open.contains(&key.as_str()))
     }
     fn comments(&self, _: &str, number: u64) -> Result<Vec<CommentFact>, ReadError> {
         if self.fail == Some("comments") {
@@ -252,7 +266,12 @@ fn an_unclaimable_issue_with_the_same_fingerprint_is_a_full_run() {
         stuck.to_string().starts_with("full reason=unclaimable fp="),
         "{stuck}"
     );
-    assert!(stuck.to_string().ends_with(" unclaimable=397"), "{stuck}");
+    assert!(
+        stuck
+            .to_string()
+            .ends_with(" unclaimable=397 unreadable_wait=none"),
+        "{stuck}"
+    );
 }
 
 #[test]
@@ -267,7 +286,11 @@ fn an_answered_or_a_blocked_issue_is_still_a_quick_exit() {
         assert!(ok.quick, "{ok}");
         assert_eq!(ok.reason.word(), "same");
         assert!(ok.unclaimable.is_empty());
-        assert!(ok.to_string().ends_with(" unclaimable=none"), "{ok}");
+        assert!(
+            ok.to_string()
+                .ends_with(" unclaimable=none unreadable_wait=none"),
+            "{ok}"
+        );
     }
 }
 
@@ -377,4 +400,59 @@ fn the_binary_prints_one_line_and_exits_by_the_verdict() {
     assert_eq!(code, 1, "{line}");
     assert!(err.contains("gh api"), "{err}");
     assert!(line.is_empty());
+}
+
+/// The check of issue 1 with a body, and a board marker of the same
+/// fingerprint from a full run 116 minutes ago.
+fn with_body(
+    body: &'static str,
+    open: &'static [&'static str],
+    denied: &'static [&'static str],
+) -> aw::application::supervise::Check {
+    let source = Source {
+        body,
+        open,
+        denied,
+        ..Source::default()
+    };
+    let first = run(&source).unwrap();
+    let marker = Marker {
+        fp: first.fp,
+        full: "2026-11-18T09:10:40Z".into(),
+    };
+    run(&Source {
+        board: Some(marker.render()),
+        ..source
+    })
+    .unwrap()
+}
+
+#[test]
+fn a_stale_cross_repo_wait_with_the_same_fingerprint_is_a_full_run() {
+    // faberline/aw#804: faberline/tape#215 held for 7 hours.
+    for (open, denied) in [(&[][..], &[][..]), (&[][..], &["o/core#705"][..])] {
+        let c = with_body("Waits for: o/core#705", open, denied);
+        assert!(!c.quick, "{c}");
+        assert_eq!(c.reason.word(), "unreadable-wait");
+        assert_eq!(c.unreadable_wait, [1]);
+        assert!(
+            c.to_string()
+                .ends_with(" unclaimable=none unreadable_wait=1"),
+            "{c}"
+        );
+    }
+}
+
+#[test]
+fn an_open_target_or_no_other_repo_target_is_still_a_quick_exit() {
+    for c in [
+        with_body("Waits for: o/core#705", &["o/core#705"], &[]),
+        with_body("Waits for: #7", &[], &[]),
+        with_body("Waits for: none", &[], &[]),
+        with_body("no line", &[], &[]),
+    ] {
+        assert!(c.quick, "{c}");
+        assert!(c.unreadable_wait.is_empty());
+        assert!(c.to_string().ends_with("unreadable_wait=none"), "{c}");
+    }
 }

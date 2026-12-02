@@ -120,6 +120,50 @@ pub fn signal_numbers(message: &str) -> Option<Vec<u64>> {
     Some(numbers)
 }
 
+/// True when the first line of a signal is `Waits for: none` (the word
+/// `none`, any case, then only a dot or nothing). The spec says the issue
+/// waits for nothing (faberline/aw#804).
+pub fn signal_says_none(message: &str) -> bool {
+    let Some(line) = message.lines().map(str::trim).find(|l| !l.is_empty()) else {
+        return false;
+    };
+    line.get(..10)
+        .is_some_and(|h| h.eq_ignore_ascii_case("waits for:"))
+        && line[10..]
+            .trim()
+            .trim_end_matches('.')
+            .trim()
+            .eq_ignore_ascii_case("none")
+}
+
+/// The body with its first `Waits for:` line set to `Waits for: none` and
+/// the other such lines removed. A body with no such line is not changed:
+/// the line is not added.
+pub fn set_waits_none(body: &str) -> String {
+    let mut out: Vec<String> = Vec::new();
+    let mut found = false;
+    for line in body.lines().flat_map(super::split::own_line_waits) {
+        let bare = line.trim_start_matches(|c: char| c.is_whitespace() || "-*>".contains(c));
+        let is_waits = bare
+            .get(..10)
+            .is_some_and(|h| h.eq_ignore_ascii_case("waits for:"));
+        if !is_waits {
+            out.push(line);
+        } else if !found {
+            found = true;
+            out.push("Waits for: none".to_string());
+        }
+    }
+    if !found {
+        return body.to_string();
+    }
+    let mut text = out.join("\n");
+    if body.ends_with('\n') {
+        text.push('\n');
+    }
+    text
+}
+
 /// True when the first line of a signal starts with `Waits for:` but is not a
 /// clean list of numbers, so `aw report` does not use it.
 pub fn signal_waits_is_unclean(message: &str) -> bool {
@@ -269,6 +313,25 @@ mod tests {
         assert!(!signal_waits_is_unclean("Waits for: #3"));
         assert!(!signal_waits_is_unclean("Needs more."));
         assert!(!signal_waits_is_unclean(""));
+    }
+
+    #[test]
+    fn a_none_signal_sets_the_body_line_to_none() {
+        assert!(signal_says_none("Waits for: none\n\nSpec."));
+        assert!(signal_says_none("waits for: None."));
+        assert!(!signal_says_none("Waits for: #3"));
+        assert!(!signal_says_none("Spec.\nWaits for: none"));
+        assert_eq!(
+            set_waits_none("Text\nWaits for: faberline/core#705, faberline/core#706\nEnd\n"),
+            "Text\nWaits for: none\nEnd\n"
+        );
+        assert_eq!(
+            set_waits_none("A\nWaits for: #1\nB\n- waits for: faberline/core#7"),
+            "A\nWaits for: none\nB"
+        );
+        // No line: no new line.
+        assert_eq!(set_waits_none("Text\n"), "Text\n");
+        assert_eq!(set_waits_none("Waits for: none"), "Waits for: none");
     }
 
     #[test]

@@ -1910,3 +1910,39 @@ fn a_signal_never_makes_an_issue_wait_for_itself() {
     .unwrap();
     assert_eq!(w.tracker.bodies.borrow()[&1], "Text.\n\nWaits for: #5");
 }
+
+#[test]
+fn a_none_signal_sets_a_stale_cross_repo_body_line_to_none() {
+    // faberline/aw#804: faberline/tape#215 kept three closed core targets
+    // that the review routine of tape cannot read.
+    let w = waits_world("Text.\nWaits for: faberline/core#705, faberline/core#706\nEnd.");
+    let r = report(
+        w.services(),
+        "claude",
+        None,
+        Outcome::Ready,
+        "Waits for: none\n\nThe spec.",
+    )
+    .unwrap();
+    assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+    assert_eq!(
+        w.tracker.bodies.borrow()[&1],
+        "Text.\nWaits for: none\nEnd."
+    );
+    let labels = w.tracker.issues.borrow()[0].labels.clone();
+    assert!(!labels.contains(&"blocked".to_string()), "{labels:?}");
+}
+
+#[test]
+fn a_none_signal_adds_no_line_to_a_body_that_has_none() {
+    let w = waits_world("Only text.");
+    report(
+        w.services(),
+        "claude",
+        None,
+        Outcome::Ready,
+        "Waits for: none",
+    )
+    .unwrap();
+    assert_eq!(w.tracker.bodies.borrow()[&1], "Only text.");
+}

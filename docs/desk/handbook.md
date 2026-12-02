@@ -249,6 +249,7 @@ A blocked issue names its wait in a line `Waits for: #N`.
 When you remove `blocked`, always post a comment that starts with `desk:` on the issue in the same step. The comment states the answer to the `blocked` signal, with links.
 Without it, no run can claim the issue: `aw claim` passes over an issue whose newest signal is `blocked` until a comment follows the signal (faberline/aw#801: faberline/kit#397 waited 21 hours).
 `aw claim --check` prints a line `unclaimable #N ...` for such an issue, and `aw supervise --check` gives `full reason=unclaimable` (aw 0.7.84). The supervisor answers it or adds `blocked` again (G87).
+A body line `Waits for: <other repo>#N` can hold an issue for a cloud routine that cannot read that repository (HTTP 403), even when the target is closed (faberline/aw#804: tape#215 held 7 hours). `aw claim --check` ends its line with `unreadable_wait=<n> (<target>)` and `aw supervise --check` gives `full reason=unreadable-wait` (aw 0.7.85). The supervisor reports it in a `pipeline` issue (G89); the desk sets the body line. `aw report` sets it to `Waits for: none` when a spec or tdd signal starts with that line.
 
 **Routines.** Each cloud repository has one routine for each stage and one supervisor.
 The spec, review and supervisor routines run one time in 3 hours, in UTC. The hours of spec and supervisor are 0, 3, 6 and so on, and the review hours are two hours later.

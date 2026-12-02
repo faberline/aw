@@ -33,4 +33,9 @@ impl<A: Api> SuperviseSource for GhDesk<A> {
     fn comments(&self, repo: &str, number: u64) -> Result<Vec<CommentFact>, ReadError> {
         self.issue_comments(repo, number)
     }
+
+    fn issue_is_open(&self, repo: &str, number: u64) -> Result<bool, ReadError> {
+        let issue = self.json(&format!("repos/{repo}/issues/{number}"))?;
+        Ok(issue["state"].as_str() == Some("open"))
+    }
 }
