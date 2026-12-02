@@ -101,6 +101,32 @@ pub(super) fn select(
     rework_only: bool,
     mode: Mode,
 ) -> Result<Selected> {
+    select_with(
+        s,
+        agent,
+        only,
+        skip,
+        has,
+        rework_only,
+        mode,
+        &mut Vec::new(),
+    )
+}
+
+/// `select`, and it also names each issue that was passed over because a
+/// `Waits for:` target could not be read: the issue number and the target
+/// (faberline/aw#804).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn select_with(
+    s: Services<'_>,
+    agent: &str,
+    only: Option<Stage>,
+    skip: &[u64],
+    has: &[String],
+    rework_only: bool,
+    mode: Mode,
+    unreadable: &mut Vec<(u64, String)>,
+) -> Result<Selected> {
     let dry = mode == Mode::Check;
     if rework_only && !matches!(only, Some(Stage::Spec | Stage::Tdd)) {
         bail!("--rework-only needs --stage spec or --stage tdd");
@@ -167,6 +193,7 @@ pub(super) fn select(
     let mut fetched = false;
     let mut needs_checkout = Vec::new();
     let mut needs_other = Vec::new();
+    let first_unreadable = unreadable.len();
 
     for issue in &issues {
         if skip.contains(&issue.number) {
@@ -211,8 +238,13 @@ pub(super) fn select(
             needs_other.push(format!("#{} needs `{need}`", issue.number));
             continue;
         }
-        if waits_on_open_issue(s, issue, &repo.name)? {
-            continue;
+        match waits_on_open_issue(s, issue, &repo.name)? {
+            Wait::None => {}
+            Wait::Open => continue,
+            Wait::Unreadable(target) => {
+                unreadable.push((issue.number, target));
+                continue;
+            }
         }
         if stage == Stage::Spec && respecs_since_answer(&comments) >= RESPEC_LIMIT {
             if !dry {
@@ -337,6 +369,16 @@ pub(super) fn select(
             needs_other.join(", ")
         ));
     }
+    if unreadable.len() > first_unreadable {
+        let named: Vec<String> = unreadable[first_unreadable..]
+            .iter()
+            .map(|(n, target)| format!("#{n} ({target})"))
+            .collect();
+        why.push_str(&format!(
+            "; unreadable wait: {} wait for a target that this run cannot read",
+            named.join(", ")
+        ));
+    }
     // No review issue is left to claim. When no review pull request can
     // merge next and no update is in flight, start the CI of the next one.
     if !dry && !rework_only && matches!(only, None | Some(Stage::Review)) {
@@ -368,10 +410,22 @@ fn sent_back(stage: Stage, comments: &[Comment], open_pr: bool) -> bool {
     }
 }
 
+/// What the `Waits for:` line of an issue says now.
+enum Wait {
+    /// No wait.
+    None,
+    /// A target is still open.
+    Open,
+    /// A target cannot be read (another repository without access, 403,
+    /// 404). It counts as a wait, but it is its own reason
+    /// (faberline/aw#804).
+    Unreadable(String),
+}
+
 /// An issue whose `Waits for:` line names an issue that is still open is
 /// passed over before any claim, so one waiting issue does not block the
 /// queue. A line with no issue number gives a warning and does not wait.
-fn waits_on_open_issue(s: Services<'_>, issue: &Issue, repo: &str) -> Result<bool> {
+fn waits_on_open_issue(s: Services<'_>, issue: &Issue, repo: &str) -> Result<Wait> {
     let body = s.tracker.issue_detail(issue.number)?.body;
     let waits = waits::parse(&body);
     for text in &waits.without_number {
@@ -402,19 +456,19 @@ fn waits_on_open_issue(s: Services<'_>, issue: &Issue, repo: &str) -> Result<boo
                     issue.number,
                     p.show()
                 );
-                return Ok(true);
+                return Ok(Wait::Unreadable(p.show()));
             }
         }
     }
     if open.is_empty() {
-        return Ok(false);
+        return Ok(Wait::None);
     }
     eprintln!(
         "aw: skipped #{}: waits for {}, still open",
         issue.number,
         open.join(", ")
     );
-    Ok(true)
+    Ok(Wait::Open)
 }
 
 fn branch_for(

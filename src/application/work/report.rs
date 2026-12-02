@@ -15,7 +15,9 @@ use crate::domain::work::split::{
     SplitPlan, child_body, child_parent, creation_order, number_waits, replaced_by, waits_on,
 };
 use crate::domain::work::stage::Stage;
-use crate::domain::work::waits::{set_waits, signal_numbers, signal_waits_is_unclean};
+use crate::domain::work::waits::{
+    set_waits, set_waits_none, signal_numbers, signal_says_none, signal_waits_is_unclean,
+};
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Reported {
@@ -350,6 +352,27 @@ fn sync_waits(
         return;
     }
     let issue = claim.issue;
+    // `Waits for: none` in the signal: the body line says none too, so a
+    // stale target (another repository that the next run cannot read) does
+    // not hold the issue (faberline/aw#804).
+    if signal_says_none(message) {
+        match s.tracker.issue_detail(issue) {
+            Ok(d) => {
+                let body = set_waits_none(&d.body);
+                if body != d.body
+                    && let Err(err) = s.tracker.edit_issue_body(issue, &body)
+                {
+                    warnings.push(format!(
+                        "could not update the Waits for line of #{issue}: {err}"
+                    ));
+                }
+            }
+            Err(err) => warnings.push(format!(
+                "could not read #{issue} to update its Waits for: {err}"
+            )),
+        }
+        return;
+    }
     let Some(mut numbers) = signal_numbers(message) else {
         if signal_waits_is_unclean(message) {
             warnings.push(format!(

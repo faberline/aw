@@ -8,15 +8,16 @@ user-invocable: true
 
 ## Quick exit
 
-Do this before you read the rest of this file. It needs `aw` 0.7.80 or newer. `aw` 0.7.83 or newer never says `quick` while a workflow of `main` is red. `aw` 0.7.84 or newer never says `quick` while an issue is unclaimable (G87). With an older `aw`, or when `aw supervise` is an unknown command, skip it and run in full.
+Do this before you read the rest of this file. It needs `aw` 0.7.80 or newer. `aw` 0.7.83 or newer never says `quick` while a workflow of `main` is red. `aw` 0.7.84 or newer never says `quick` while an issue is unclaimable (G87). `aw` 0.7.85 or newer never says `quick` while an issue has an unreadable wait (G89). With an older `aw`, or when `aw supervise` is an unknown command, skip it and run in full.
 
 1. Run `aw supervise --check --repo <owner>/<repo>` (from the routine prompt). It reads through REST and writes nothing. Exit 0 is `quick`, exit 2 is `full`, exit 1 is an error.
 2. `quick`: the state fingerprint is the one in the board and the last full run is under 6 hours old. Do only this, then stop and do not read the rest of this file:
    - Read the body of the board `status(<repo>)` (step 10). Replace the time after `更新：` with `date -u` of this run. Change nothing else, the marker line included. PATCH the body from a file (G22, G26).
    - Final answer, one line: `快速結束：沒有變化（<fp>）`.
-3. `full`, an error, or no marker in the board: run the whole skill. The first line starts with `full reason=` and gives the reason: `no-board`, `no-marker`, `changed`, `stale`, `red` or `unclaimable`.
+3. `full`, an error, or no marker in the board: run the whole skill. The first line starts with `full reason=` and gives the reason: `no-board`, `no-marker`, `changed`, `stale`, `red`, `unclaimable` or `unreadable-wait`.
    `full reason=red` means: the fingerprint is the one in the board, but the newest run of a workflow of `main` failed. A red `main` has work that only time brings, for example the rerun of G15 after the one-hour hold, so the run is full each time until `main` is green (faberline/aw#793).
    `full reason=unclaimable` means: the fingerprint is the one in the board, but no run can claim an issue. Since `aw` 0.7.84 the line ends with `unclaimable=<issue numbers>` or `unclaimable=none`. Use G87 (below) for each number, also when the reason is another one.
+   `full reason=unreadable-wait` means: the fingerprint is the one in the board, but an issue has a `Waits for:` line that names another repository and no target is open. Since `aw` 0.7.85 the line has `unreadable_wait=<issue numbers>` or `unreadable_wait=none` after `unclaimable=`. Use G89 (below) for each number, also when the reason is another one.
 4. At the end of a full run, after your last write, run the check again and write its `fp` in the board (step 10) as `<!-- aw:supervise fp=<fp> full=<UTC time> -->`, with `date -u +%Y-%m-%dT%H:%M:%SZ`. The second run counts your own writes. If the second check fails, write no marker: the next run is a full run.
 
 The fingerprint covers: the main commit and the result of its workflows (G28), the count of `stage:spec`, `stage:tdd` and `stage:review` issues, `blocked` issues with their update times and their closed blockers (G10, G53), `decision`, `pipeline` and `needs-human` issues with their update times (G21, G54), queued and running runs, and open pull requests with their update time, merge state and failed checks. The UTC day changes at 04:00 (a full run each day, for G47). The fingerprint cannot see: a time-based item (stuck stage, quiet routine, slow queue), a comment on an issue that has no control label, and the check of a pull request that stays green. A full run at least every 6 hours covers them.
@@ -44,7 +45,7 @@ The routine prompt lists the allowed GitHub writes.
 Do only those writes.
 Use `gh api` REST only.
 Do not edit other labels, merge, approve or push.
-Do not close issues or pull requests, except under G21, G54 and G60 (below), and a pull request under G83 (below).
+Do not close issues or pull requests, except under G21, G54, G60 and G90 (below), and a pull request under G83 (below).
 Do not change rulesets, settings, secrets or workflow files.
 Do not delete anything.
 When a write is not on the list, make a `decision` issue instead.
@@ -98,6 +99,8 @@ Another exception: G87 (below) lets you add `blocked` again to an issue that no 
 The routine prompt must list the G87 label write; without it, that part of G87 does not run, and the label change goes to the desk.
 G74 (an answered decision) adds no write: it stops one.
 G88 (an acceptance conflict that a split wrote) adds no write: it sets the type of a decision.
+G89 (an unreadable wait) adds no write: it opens or updates one `pipeline(<repo>)` issue.
+Another exception: G90 (below) lets you close a split parent whose children are all closed as completed, and change its labels. It works only when the stored routine prompt allows the close: the prompt must have the G90 sentence of `ROUTINE-PROMPT.md`. Without it, G90 does not run, and the item goes to the desk.
 G81 (a coverage answer) uses the G54 writes. G84 (a decision that names a tdd branch) adds no write.
 G25 (ghost runs) and G27 (the CI queue tracker) do not add writes. G27 only adds comments on faberline/aw#372.
 
@@ -200,6 +203,8 @@ Look only at these:
 - ag. Issues in `stage:review` whose pull request is behind the default branch and has a failed check (G86, below).
 - ah. In a full run: issues with a `stage:*` label and no `blocked` label whose newest signal is `blocked` with no answer (G87, below).
 - ai. A `blocked` signal on a child of a split whose acceptance criteria are in conflict (G88, below).
+- aj. In a full run: issues with a `stage:*` label and no `blocked` label whose `Waits for:` line names another repository and has no open target (G89, below).
+- ak. Open split parents whose children are all closed as completed (G90, below).
 
 ### 5. Find root causes before you act
 
@@ -813,7 +818,7 @@ Do not open a `decision` issue for this.
 This rule has limits:
 
 - It applies only to an issue that this run created for a red `main`.
-- Do not add or change a `stage:*`, `agent:*` or `expedite` label on any other issue. G21, G41, G54, G76, G80, G83, G85, G86 and G87 are the only other label changes.
+- Do not add or change a `stage:*`, `agent:*` or `expedite` label on any other issue. G21, G41, G54, G76, G80, G83, G85, G86, G87 and G90 are the only other label changes.
 - When the fix needs a choice between two options, open a `decision` issue as before (step 5).
 
 #### A release blocker (expedite by decision)
@@ -2126,6 +2131,44 @@ Write the item with these parts:
 Do not execute this item under G21 or G54, and do not edit the criterion yourself: an option that narrows a criterion stays outside G54. The desk decides and does the writes.
 The item stays `類型：需要使用者` when a check above is `not shown`, when the narrowed criterion removes a case that a test of the default branch covers, or when the criterion is a milestone exit condition.
 This rule adds no write. The routine prompt needs no new line.
+
+### An issue that waits for a target that no run can read (G89)
+
+`aw claim` treats a `Waits for:` target that it cannot read as a wait (faberline/aw#596). A cloud run has the token of its own repository only. A target in another repository answers HTTP 403 (evidence, 2026-12-01: faberline/aw#804. faberline/tape#215 had `stage:review` and a green pull request for 7 hours. Its body still said `Waits for: faberline/core#705, faberline/core#706, faberline/core#707`. The three issues were closed as completed. The review routine of tape cannot read faberline/core, so each run said "no work"). The spec signal said `Waits for: none`, but the body line stayed. Since `aw` 0.7.85 `aw report` sets the body line to `Waits for: none` then, and `aw claim --check` prints `unreadable_wait=<issue> (<target>)` in its line.
+
+Find them in each full run. Since `aw` 0.7.85 the line of `aw supervise --check` has `unreadable_wait=<issue numbers>` or `unreadable_wait=none` after `unclaimable=`, and the check says `full reason=unreadable-wait` when the fingerprint is the same. The list holds each open issue that has a `stage:*` label and no `blocked` label, whose `Waits for:` line names an issue of another repository, and no target of the line is open (each target is closed, or the supervisor cannot read it).
+
+For each issue, in this pass (G19, G24):
+
+1. Read each target with `gh api repos/<repo>/issues/<n>`: `state`, `state_reason`, `closed_at`.
+2. When one target is open, the issue waits for a real blocker. Do nothing.
+3. When a target cannot be read by the supervisor too, or when all targets are closed, open or update one `pipeline(<repo>)` issue in faberline/aw (search first, step 6). It names the issue with its link, the `Waits for:` line as written, and the state of each target: `open`, `closed completed <time>`, `closed not_planned <time>` or `unreadable: <error>`. It asks the desk to set the body line to `Waits for: none`, or to the targets that are still open.
+
+Do not edit the body of the issue, do not add or remove a label, and do not post a comment on the issue: the desk does this. Do not claim the issue.
+Do this for at most 5 issues in one run. Write the rest on the board for the next run. Write one line for each issue on the board under `這一輪做了什麼`, with the link.
+This rule adds no write: the `pipeline` issue is one that the routine prompt already allows.
+
+### A split parent whose children are all closed (G90)
+
+A spec that is too large is split: the parent gets the children, and it waits until they are done. When every child is closed as completed, the parent has no work left, but it stays open (evidence, 2026-12-01: faberline/aw#803. The lumen supervisor could not close faberline/lumen#229, a split parent whose three children were closed as completed, because no rule let a supervisor close an issue).
+
+G90 works only when the stored routine prompt allows the close, with the G90 sentence of `ROUTINE-PROMPT.md`. Without that sentence, do not close: send the item to the desk as a `中控可決定` item (G53 does this for a finished parent that others wait for).
+
+The rule applies to an issue when all of these are true. Read each one in this pass (G19, G24):
+
+1. The issue is open. It has a split signal (`outcome=split`), and the children are the sub-issues of the issue, or the issues that the split signal names. At least one child exists.
+2. Every child is closed with `state_reason` `completed`. A child closed as `not_planned` is not completed: do not close the parent, and use G77.
+3. The issue is not a pull request, it has no `decision`, `needs-human` or `status` label, and no comment of the owner or the desk asks to keep it open.
+
+Then do these writes, in this order, and read the issue back (G26):
+
+1. Post one comment. It lists each child with its link and close time, and ends with `(G90)`.
+2. Remove the label `blocked` when the issue has it. Remove its `stage:*` label.
+3. Add the label `stage:done`.
+4. Close the issue as completed: `PATCH repos/<repo>/issues/<n>` with `state=closed` and `state_reason=completed`.
+
+Do this for at most 3 issues in one run. Do not close a parent whose children are not all closed as completed, and do not close any other issue under this rule.
+The routine prompt must list the G90 writes. Without them, G90 does not run: the item goes to the desk.
 
 ### A runner label that GitHub retired (G51)
 

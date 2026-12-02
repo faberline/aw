@@ -38,6 +38,43 @@ pub trait SuperviseSource {
     fn board(&self, board_repo: &str, title: &str) -> Result<Option<String>, ReadError>;
     /// Every comment of one issue, oldest first.
     fn comments(&self, repo: &str, number: u64) -> Result<Vec<CommentFact>, ReadError>;
+    /// Is the issue `repo#number` open? An error means it cannot be read.
+    fn issue_is_open(&self, repo: &str, number: u64) -> Result<bool, ReadError>;
+}
+
+/// The issue may wait for a target that its stage run cannot read
+/// (faberline/aw#804): it has a stage label and no `blocked` label, and its
+/// `Waits for:` line names an issue of another repository.
+pub fn names_other_repo_wait(issue: &IssueFact, repo: &str) -> bool {
+    may_be_unclaimable(issue)
+        && issue
+            .waits()
+            .iter()
+            .any(|p| p.repo.as_deref().is_some_and(|r| r != repo))
+}
+
+/// The issue is in the state `unreadable_wait`: `names_other_repo_wait`, and
+/// no target is open. Each target is closed, or cannot be read by the
+/// supervisor too. Such an issue holds in the queue with no open blocker, so
+/// the run that waits for it never sees the cause (faberline/aw#804).
+pub fn unreadable_wait(
+    issue: &IssueFact,
+    repo: &str,
+    mut is_open: impl FnMut(&str, u64) -> Result<bool, ReadError>,
+) -> bool {
+    if !names_other_repo_wait(issue, repo) {
+        return false;
+    }
+    for p in issue.waits() {
+        let target = p.repo.as_deref().unwrap_or(repo);
+        if target == repo && p.number == issue.number {
+            continue;
+        }
+        if matches!(is_open(target, p.number), Ok(true)) {
+            return false;
+        }
+    }
+    true
 }
 
 /// The issue can have the unclaimable state of faberline/aw#801: it has a
@@ -212,6 +249,10 @@ pub enum Reason {
     /// The fingerprint is the same, but no run can claim an issue: its
     /// `blocked` signal has no answer and it has no `blocked` label.
     Unclaimable,
+    /// The fingerprint is the same, but an issue has a `Waits for:` line
+    /// with no open target, and a stage run cannot read a target
+    /// (faberline/aw#804).
+    UnreadableWait,
     NoBoard,
     NoMarker,
     Changed,
@@ -224,6 +265,7 @@ impl Reason {
             Reason::Same => "same",
             Reason::Red => "red",
             Reason::Unclaimable => "unclaimable",
+            Reason::UnreadableWait => "unreadable-wait",
             Reason::NoBoard => "no-board",
             Reason::NoMarker => "no-marker",
             Reason::Changed => "changed",
@@ -245,6 +287,20 @@ pub fn decide(
     red: bool,
     unclaimable: bool,
 ) -> (bool, Reason, Option<i64>) {
+    decide_all(fp, board, now, red, unclaimable, false)
+}
+
+/// `decide`, and an issue in the state `unreadable_wait` (faberline/aw#804)
+/// is never a quick exit too: `Reason::UnreadableWait` takes the place of
+/// `Reason::Same` when `main` is not red and no issue is unclaimable.
+pub fn decide_all(
+    fp: &str,
+    board: Option<&str>,
+    now: i64,
+    red: bool,
+    unclaimable: bool,
+    unreadable_wait: bool,
+) -> (bool, Reason, Option<i64>) {
     let Some(body) = board else {
         return (false, Reason::NoBoard, None);
     };
@@ -261,6 +317,8 @@ pub fn decide(
                 (false, Reason::Red, age)
             } else if unclaimable {
                 (false, Reason::Unclaimable, age)
+            } else if unreadable_wait {
+                (false, Reason::UnreadableWait, age)
             } else {
                 (true, Reason::Same, age)
             }
@@ -525,6 +583,53 @@ mod tests {
             decide("bb", Some(&b), t0 + 3600, false, true),
             (false, Reason::Changed, Some(60))
         );
+    }
+
+    #[test]
+    fn an_unreadable_wait_is_never_a_quick_exit() {
+        let t0 = epoch("2026-11-22T12:00:00Z").unwrap();
+        let b = Marker {
+            fp: "aa".into(),
+            full: "2026-11-22T12:00:00Z".into(),
+        }
+        .render();
+        assert_eq!(
+            decide_all("aa", Some(&b), t0 + 3600, false, false, true),
+            (false, Reason::UnreadableWait, Some(60))
+        );
+        assert_eq!(
+            decide_all("aa", Some(&b), t0 + 3600, false, true, true).1,
+            Reason::Unclaimable
+        );
+        assert_eq!(
+            decide_all("aa", Some(&b), t0 + 3600, true, false, true).1,
+            Reason::Red
+        );
+        assert_eq!(Reason::UnreadableWait.word(), "unreadable-wait");
+    }
+
+    #[test]
+    fn a_stale_other_repo_wait_is_an_unreadable_wait() {
+        let mut stale = issue(215, &["stage:review"], "t");
+        stale.body = "Waits for: faberline/core#705, #7".into();
+        let closed = |_: &str, _: u64| Ok(false);
+        let denied = |_: &str, _: u64| Err("HTTP 403".into());
+        assert!(names_other_repo_wait(&stale, "faberline/tape"));
+        assert!(unreadable_wait(&stale, "faberline/tape", closed));
+        assert!(unreadable_wait(&stale, "faberline/tape", denied));
+        // One open target is a real wait.
+        let open_core = |r: &str, _: u64| Ok(r == "faberline/core");
+        assert!(!unreadable_wait(&stale, "faberline/tape", open_core));
+        // Only the same repository, a blocked issue, or no stage: not listed.
+        let mut same = stale.clone();
+        same.body = "Waits for: #7".into();
+        assert!(!unreadable_wait(&same, "faberline/tape", closed));
+        let mut blocked = stale.clone();
+        blocked.labels.push("blocked".into());
+        assert!(!unreadable_wait(&blocked, "faberline/tape", closed));
+        let mut none = stale;
+        none.body = "Waits for: none".into();
+        assert!(!unreadable_wait(&none, "faberline/tape", closed));
     }
 
     #[test]

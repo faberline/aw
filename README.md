@@ -71,14 +71,19 @@ answered blocked issue). Since 0.7.84 one more line follows for each issue of
 the stage that no run can claim: it has no `blocked` label, and its newest
 signal is `blocked` of that stage with no answer comment after it:
 `unclaimable #<n> stage=<stage> reason=blocked-signal-unanswered`. The claim
-rule and the exit code do not change.
+rule and the exit code do not change. Since 0.7.85 a target of a `Waits for:`
+line that cannot be read (another repository, HTTP 403) is still a wait, but it
+has its own word: the line ends with ` unreadable_wait=<n> (<target>)` for each
+such issue, and `aw claim` says it in its "nothing to claim" text.
 
 A body line `Waits for: none` names no prerequisite. Since 0.7.81 `aw` reads
 `none` as the first word (any case, with or without a period) and ignores
-the rest of that line.
+the rest of that line. Since 0.7.85 `aw report` with a spec or tdd signal whose
+first line is `Waits for: none` also sets the `Waits for:` line of the issue
+body to `Waits for: none` (it adds no line to a body that has none).
 
 `aw supervise --check --repo <owner/name>` (0.7.80) writes nothing and prints
-one line: `quick ...` (exit 0) or `full reason=<no-board|no-marker|changed|stale|red|unclaimable>`
+one line: `quick ...` (exit 0) or `full reason=<no-board|no-marker|changed|stale|red|unclaimable|unreadable-wait>`
 (exit 2); exit 1 is an error. It reads one repository through REST and hashes
 what the supervisor acts on: main and its workflows, the stage and blocked
 counts, the `decision`, `pipeline` and `needs-human` issues, the closed blockers
@@ -92,7 +97,12 @@ gives `full reason=red`, so the supervisor can do a rerun that is due.
 Since 0.7.84 the line ends with `unclaimable=<issue numbers>` or
 `unclaimable=none`: the issues without `blocked` whose `blocked` signal has no
 answer. With one or more, the same hash gives `full reason=unclaimable`
-(supervisor rule G87).
+(supervisor rule G87). Since 0.7.85 the line ends with
+`unreadable_wait=<issue numbers>` or `unreadable_wait=none` too: the open issues
+with a stage label, no `blocked` label and a `Waits for:` line that names
+another repository, where no target is open (each is closed, or cannot be
+read). With one or more, the same hash gives `full reason=unreadable-wait`
+(supervisor rule G89).
 
 Since 0.7.83 a comment with the marker `<!-- aw:sent-back -->`, newer than the
 newest signal, sends an issue back to the stage of its label, as a `desk:`

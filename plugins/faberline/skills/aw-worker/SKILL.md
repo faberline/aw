@@ -13,7 +13,10 @@ Run `aw claim --check --agent claude --repo <owner>/<name> --stage <stage>`
 backpressure rules of `aw claim`, and prints one line. Read only that first
 line. Since `aw` 0.7.84 a line `unclaimable #<n> ...` can follow for each
 issue without `blocked` whose `blocked` signal has no answer: it is for the
-supervisor (G87), and it does not change the exit code.
+supervisor (G87), and it does not change the exit code. Since `aw` 0.7.85 a
+`no-work` line can end with `unreadable_wait=<issue> (<target>)`: that issue
+waits for a `Waits for:` target that this run cannot read (another repository,
+HTTP 403). It is for the supervisor (G89). Do not edit the issue.
 
 - Exit 2, `no-work ... reason=<empty-queue|backpressure|all-blocked|passed-over>`:
   do not read the rest. Final answer: `no work: <stage> <repo> <reason>`. Stop.

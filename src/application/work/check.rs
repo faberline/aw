@@ -10,7 +10,7 @@ use std::fmt;
 use anyhow::Result;
 
 use super::active::board;
-use super::claim::{Mode, Selected, select};
+use super::claim::{Mode, Selected, select_with};
 use super::services::Services;
 use crate::domain::work::issue::{
     BACKPRESSURE_REVIEW_LIMIT, BACKPRESSURE_TDD_LIMIT, Issue, plan_attention,
@@ -64,6 +64,9 @@ pub struct Check {
     /// The issues of the stage that no run can claim: no `blocked` label,
     /// and a `blocked` signal with no answer.
     pub unclaimable: Vec<(u64, Stage)>,
+    /// The issues passed over because a `Waits for:` target cannot be read:
+    /// the issue and the first such target (faberline/aw#804).
+    pub unreadable_wait: Vec<(u64, String)>,
 }
 
 impl Check {
@@ -95,6 +98,14 @@ impl fmt::Display for Check {
             " review_waiting={} tdd_waiting={}",
             self.review_waiting, self.tdd_waiting
         )?;
+        if !self.unreadable_wait.is_empty() {
+            let named: Vec<String> = self
+                .unreadable_wait
+                .iter()
+                .map(|(n, target)| format!("{n} ({target})"))
+                .collect();
+            write!(f, " unreadable_wait={}", named.join(", "))?;
+        }
         for (issue, stage) in &self.unclaimable {
             write!(
                 f,
@@ -150,6 +161,17 @@ pub fn check(
             unclaimable.push((issue.number, stage));
         }
     }
+    let mut unreadable_wait = Vec::new();
+    let selected = select_with(
+        s,
+        agent,
+        only,
+        skip,
+        has,
+        held_back,
+        Mode::Check,
+        &mut unreadable_wait,
+    )?;
     let done = |verdict| {
         Ok(Check {
             verdict,
@@ -157,10 +179,11 @@ pub fn check(
             review_waiting,
             tdd_waiting,
             unclaimable,
+            unreadable_wait,
         })
     };
 
-    match select(s, agent, only, skip, has, held_back, Mode::Check)? {
+    match selected {
         Selected::Held { issue, stage, .. } => return done(Verdict::Held { issue, stage }),
         Selected::Available { issue, stage } => return done(Verdict::Claim { issue, stage }),
         Selected::Claimed(_) => unreachable!("a check claims nothing"),

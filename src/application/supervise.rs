@@ -4,7 +4,8 @@
 use std::fmt;
 
 use crate::domain::supervise::{
-    Reason, SuperviseSource, decide, may_be_unclaimable, snapshot, unclaimable,
+    Reason, SuperviseSource, decide_all, may_be_unclaimable, names_other_repo_wait, snapshot,
+    unclaimable, unreadable_wait,
 };
 
 /// The answer of the check.
@@ -19,6 +20,10 @@ pub struct Check {
     /// The issues that no run can claim: no `blocked` label, and a `blocked`
     /// signal with no answer (faberline/aw#801).
     pub unclaimable: Vec<u64>,
+    /// The issues with a stage label, no `blocked` label and a `Waits for:`
+    /// line that names another repository, where no target is open: each
+    /// target is closed or cannot be read (faberline/aw#804).
+    pub unreadable_wait: Vec<u64>,
 }
 
 impl fmt::Display for Check {
@@ -32,9 +37,15 @@ impl fmt::Display for Check {
             let numbers: Vec<String> = self.unclaimable.iter().map(u64::to_string).collect();
             numbers.join(",")
         };
+        let unreadable = if self.unreadable_wait.is_empty() {
+            "none".to_string()
+        } else {
+            let numbers: Vec<String> = self.unreadable_wait.iter().map(u64::to_string).collect();
+            numbers.join(",")
+        };
         write!(
             f,
-            "{} reason={} fp={} last_fp={} full_age_min={age} {} unclaimable={unclaimable}",
+            "{} reason={} fp={} last_fp={} full_age_min={age} {} unclaimable={unclaimable} unreadable_wait={unreadable}",
             if self.quick { "quick" } else { "full" },
             self.reason.word(),
             self.fp,
@@ -67,8 +78,25 @@ pub fn check(
         }
     }
     stuck.sort_unstable();
-    let (quick, reason, full_age_min) =
-        decide(&snap.fp, board.as_deref(), now, snap.red, !stuck.is_empty());
+    let mut unreadable = Vec::new();
+    for issue in facts
+        .issues
+        .iter()
+        .filter(|i| names_other_repo_wait(i, repo))
+    {
+        if unreadable_wait(issue, repo, |r, n| source.issue_is_open(r, n)) {
+            unreadable.push(issue.number);
+        }
+    }
+    unreadable.sort_unstable();
+    let (quick, reason, full_age_min) = decide_all(
+        &snap.fp,
+        board.as_deref(),
+        now,
+        snap.red,
+        !stuck.is_empty(),
+        !unreadable.is_empty(),
+    );
     let last_fp = board
         .as_deref()
         .and_then(crate::domain::supervise::Marker::parse)
@@ -81,5 +109,6 @@ pub fn check(
         full_age_min,
         summary: snap.summary,
         unclaimable: stuck,
+        unreadable_wait: unreadable,
     })
 }
