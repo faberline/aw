@@ -342,6 +342,19 @@ a hyphen.)
   and to its evidence bundle. It writes `<receipt_name>` as sorted, compact
   JSON with one newline, and `<receipt_name>.sha256`.
 - It never reads, hashes or copies the `kubeconfig` of the bundle.
+- The candidate image must be the only product image in play. Each job of
+  the run other than the acceptance job `deploy + verify on GKE` must have
+  conclusion `skipped`. One exception: a job with the name `build-client`,
+  or a name that starts with `build-client / ` (the form of a called
+  workflow), may have conclusion `success`. That job builds the test client
+  image (bash, curl, jq, kubectl). The client image is not a candidate
+  image, so it does not break the rule. All other cases are refused with
+  `a build job ran; the candidate image must be the only image in play`: a
+  product image job that ran (for example `build-keep`), an unknown job that
+  ran, and a `build-client` job that failed or was cancelled. The receipt
+  does not record the `build-client` job; only `gh_run_sha256` (the hash of
+  the gh run record) differs. `keep-release-gate` of keep has the same rule
+  (keep#299, keep#301).
 - A refusal prints `GKE receipt refused: <reason>` on stderr, writes no file
   and exits 1. A missing checkout or `aw.toml` exits 2. A usage error exits 1.
 - The receipt is byte for byte the receipt of the Python script on the same

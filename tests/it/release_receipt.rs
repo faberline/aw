@@ -19,6 +19,9 @@
 //!   push event                              -> gh_push_event
 //!   foreign url                             -> gh_foreign_url
 //!   build job ran                           -> gh_build_job_ran
+//!                                              (the test client image job
+//!                                              `build-client` may run, see
+//!                                              the `gh_*client*` tests)
 //!   park step failed                        -> gh_park_step_failed
 //!   verify image step skipped               -> gh_verify_image_step_skipped
 //!   harness step absent                     -> gh_harness_step_absent
@@ -548,6 +551,93 @@ fn gh_build_job_ran() {
     gh_breaks("build job ran", "a build job ran", |r| {
         r["jobs"][0]["conclusion"] = json!("success");
     });
+}
+
+// The test client image job, `build-client` (keep#299, keep#301).
+
+const CLIENT_CALLED: &str = "build-client / build + publish ghcr test client image";
+
+fn client_job(name: &str, conclusion: &str) -> Value {
+    json!({"name": name, "status": "completed", "conclusion": conclusion, "steps": [step("Build")]})
+}
+
+fn with_client(name: &str, conclusion: &str) -> Case {
+    let mut case = Case::good();
+    let jobs = case.gh["jobs"].as_array_mut().unwrap();
+    jobs.insert(0, client_job(name, conclusion));
+    case
+}
+
+#[test]
+fn gh_a_successful_client_image_job_makes_the_receipt() {
+    for name in ["build-client", CLIENT_CALLED] {
+        let case = with_client(name, "success");
+        assert_eq!(case.gh["jobs"][1]["name"], "build-keep");
+        assert_eq!(case.gh["jobs"][1]["conclusion"], "skipped");
+        let made = case.make().0.unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(made.value["result"], "passed");
+        assert_eq!(made.value["gke"]["image_provenance"], "prebuilt");
+    }
+}
+
+/// The receipt does not record the client job. Only `gh_run_sha256` differs,
+/// because it is the hash of the bytes of the gh run record.
+#[test]
+fn gh_the_client_image_job_does_not_change_the_receipt() {
+    let plain = Case::good().make().0.unwrap();
+    let case = with_client(CLIENT_CALLED, "success");
+    let (made, mem) = case.make();
+    let made = made.unwrap();
+    let record = mem.files.borrow()[Path::new("in/gh-run.json")].clone();
+    assert_eq!(made.value["evidence"]["gh_run_sha256"], sha256(&record));
+    let text = String::from_utf8(made.data.clone()).unwrap();
+    assert!(!text.contains("build-client"), "{text}");
+    let old = plain.value["evidence"]["gh_run_sha256"].as_str().unwrap();
+    let new = made.value["evidence"]["gh_run_sha256"].as_str().unwrap();
+    assert_ne!(old, new);
+    assert_eq!(text.replace(new, old).into_bytes(), plain.data);
+}
+
+#[test]
+fn gh_a_client_image_job_that_did_not_succeed_is_refused() {
+    for conclusion in ["failure", "cancelled", "timed_out", "neutral"] {
+        for name in ["build-client", CLIENT_CALLED] {
+            let case = with_client(name, conclusion);
+            expect(&case, conclusion, "a build job ran");
+        }
+    }
+    let mut case = with_client(CLIENT_CALLED, "success");
+    case.gh["jobs"][0]["conclusion"] = Value::Null;
+    expect(&case, "client still running", "a build job ran");
+}
+
+#[test]
+fn gh_a_product_image_job_that_ran_is_refused_beside_the_client_job() {
+    let mut case = with_client(CLIENT_CALLED, "success");
+    assert_eq!(case.gh["jobs"][1]["name"], "build-keep");
+    case.gh["jobs"][1]["conclusion"] = json!("success");
+    expect(&case, "build-keep ran", "a build job ran");
+}
+
+#[test]
+fn gh_a_job_with_a_name_like_the_client_job_is_refused() {
+    for name in [
+        "build-client-keep",
+        "build-clients",
+        "build-client/ x",
+        "build-client /x",
+        "x / build-client",
+        "Build-Client",
+        "build-keep / build-client",
+        "unit tests",
+        "",
+    ] {
+        let case = with_client(name, "success");
+        expect(&case, name, "a build job ran");
+    }
+    let mut case = with_client("build-client", "success");
+    case.gh["jobs"][0].as_object_mut().unwrap().remove("name");
+    expect(&case, "no name", "a build job ran");
 }
 
 #[test]

@@ -21,6 +21,7 @@ use super::facts::AppFacts;
 use super::production;
 
 const ACCEPTANCE_JOB: &str = "deploy + verify on GKE";
+const CLIENT_JOB: &str = "build-client";
 const VERIFY_IMAGE_STEP: &str = "Verify prebuilt image input";
 const HARNESS_STEP: &str = "Run acceptance harness";
 const PARK_STEP: &str = "Park node pool (belt and suspenders)";
@@ -290,6 +291,16 @@ fn concluded(job: &Value) -> bool {
     str_of(job, "status") == Some("completed") && str_of(job, "conclusion") == Some("success")
 }
 
+/// Whether `job` is a successful test client image job, `build-client`.
+/// A called workflow shows as `<caller> / <job>`. The client image is not a
+/// candidate image, so this job may run. The same rule is in keep
+/// (`keep-release-gate`, keep#301).
+fn is_client_build(job: &Value) -> bool {
+    let name = str_of(job, "name").unwrap_or_default();
+    let is_client = name == CLIENT_JOB || name.starts_with(&format!("{CLIENT_JOB} / "));
+    is_client && str_of(job, "conclusion") == Some("success")
+}
+
 fn step_ok(job: &Value, name: &str) -> bool {
     job.get("steps")
         .and_then(Value::as_array)
@@ -371,7 +382,7 @@ fn validate_run(
         }
     }
     for other in jobs.iter().filter(|j| !std::ptr::eq(*j, job)) {
-        if str_of(other, "conclusion") != Some("skipped") {
+        if str_of(other, "conclusion") != Some("skipped") && !is_client_build(other) {
             return fail("a build job ran; the candidate image must be the only image in play");
         }
     }
