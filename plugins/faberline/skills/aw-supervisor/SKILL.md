@@ -99,6 +99,8 @@ Another exception: G87 (below) lets you add `blocked` again to an issue that no 
 The routine prompt must list the G87 label write; without it, that part of G87 does not run, and the label change goes to the desk.
 G74 (an answered decision) adds no write: it stops one.
 G88 (an acceptance conflict that a split wrote) adds no write: it sets the type of a decision.
+Another exception: G91 (below) lets you add `expedite` to an open `bug` issue whose test fails on a red `main`.
+The routine prompt must list the G91 label write; without it, that part of G91 does not run, and the label change goes to the desk.
 G89 (an unreadable wait) adds no write: it opens or updates one `pipeline(<repo>)` issue.
 Another exception: G90 (below) lets you close a split parent whose children are all closed as completed, and change its labels. It works only when the stored routine prompt allows the close: the prompt must have the G90 sentence of `ROUTINE-PROMPT.md`. Without it, G90 does not run, and the item goes to the desk.
 G81 (a coverage answer) uses the G54 writes. G84 (a decision that names a tdd branch) adds no write.
@@ -204,6 +206,7 @@ Look only at these:
 - ah. In a full run: issues with a `stage:*` label and no `blocked` label whose newest signal is `blocked` with no answer (G87, below).
 - ai. A `blocked` signal on a child of a split whose acceptance criteria are in conflict (G88, below).
 - aj. In a full run: issues with a `stage:*` label and no `blocked` label whose `Waits for:` line names another repository and has no open target (G89, below).
+- al. A red `main` whose failed test is the test of an open `bug` issue (G91, below).
 - ak. Open split parents whose children are all closed as completed (G90, below).
 
 ### 5. Find root causes before you act
@@ -818,7 +821,7 @@ Do not open a `decision` issue for this.
 This rule has limits:
 
 - It applies only to an issue that this run created for a red `main`.
-- Do not add or change a `stage:*`, `agent:*` or `expedite` label on any other issue. G21, G41, G54, G76, G80, G83, G85, G86, G87 and G90 are the only other label changes.
+- Do not add or change a `stage:*`, `agent:*` or `expedite` label on any other issue. G21, G41, G54, G76, G80, G83, G85, G86, G87, G90 and G91 are the only other label changes.
 - When the fix needs a choice between two options, open a `decision` issue as before (step 5).
 
 #### A release blocker (expedite by decision)
@@ -2169,6 +2172,25 @@ Then do these writes, in this order, and read the issue back (G26):
 
 Do this for at most 3 issues in one run. Do not close a parent whose children are not all closed as completed, and do not close any other issue under this rule.
 The routine prompt must list the G90 writes. Without them, G90 does not run: the item goes to the desk.
+
+### A red `main` with a known `bug` issue (G91)
+
+A failed test on `main` can be the test of an open `bug` issue (evidence, 2026-12-01: faberline/aw#804. faberline/kit `main` was red from 21:01 UTC. The cause was a known timing defect with the open `bug` issue faberline/kit#459. The supervisor wrote a correct comment on that issue, but it did not run the failed jobs again and it did not raise the priority. `main` stayed red, and a pull request failed on the same test).
+
+Use this rule when all of these are true. Read each one in this pass (G14, G19, G24):
+
+1. The newest `ci` run of the default branch failed, and the failed step names a test.
+2. One open issue in `<target>` has the label `bug`, and its title or body names that test or its defect. Search the open issues first (step 6). When two issues name it, use the older one.
+3. The failure is the one that issue describes: the error text of the run (G14) matches the issue. A different error is a new cause: use G28.
+
+Then do these, in this order, and read each back (G26):
+
+1. Add the label `expedite` to that issue. Do not change another label, and do not add `expedite` when the issue has it.
+2. Post one comment on that issue: the run link, the failed job, the test name and the error text. End it with `(G91)`. Do not post a second comment for the same run.
+3. Run the failed jobs again one time: `gh api -X POST repos/<target>/actions/runs/<id>/rerun-failed-jobs` (REST only; the hold of G15 applies: read `run_attempt` and `updated_at` first, and do not rerun when the last attempt is under one hour old or when this run was already rerun). The routine prompt already allows the rerun of failed workflow jobs. When the call is refused or the hold applies, say that in the comment of step 2 (or in one more comment) with the reason, and do not try another way.
+
+Never change, skip or delete the test, the workflow or a threshold (G45). Do not close the `bug` issue, and do not open a new issue for the same test. Report the issue on the board under `這一輪做了什麼`, with the link.
+The routine prompt must list the G91 label write (add `expedite` to an open `bug` issue). Without it, write the comment and the rerun, and send the label to the desk as a `中控可決定` item.
 
 ### A runner label that GitHub retired (G51)
 
