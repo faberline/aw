@@ -134,10 +134,30 @@ These limits do not change:
 - a weaker test, threshold, timeout or coverage ratchet (G45), also a deleted, skipped or ignored test. A test that a reference test replaces is a class that the desk can decide (G59); you still do not execute it;
 - a choice of product direction: scope, an acceptance criterion, a frozen contract, or two valid designs with no clear recommendation (G57 says when a choice of direction with a recommended option is not such a choice);
 - a close of an issue as completed, or a close of an issue that is not split or replaced (the finished parent of G13 stays with the desk). The one exception is G60: every acceptance criterion already holds on the default branch;
-- a priority label change on an existing issue (G36) and the `expedite` label for a release blocker (G28). The `p0` of a G47 advisory issue is not in this limit: G47 allows it;
+- a priority label change on an existing issue (G36) and the `expedite` label for a release blocker (G28). The `p0` of a G47 advisory issue is not in this limit: G47 allows it. The `p1` and `expedite` of G76 and G93 are not in this limit either;
 - a write in another repository. The one exception is the faberline/aw decision issue.
 
 The line "a choice of product direction" has one exception: see "Keep the acceptance as written" below.
+
+#### A child that waits for a later decision
+
+A split or a step can have a child that waits for a later measurement or a later decision, for example a measured cost that the owner must accept later.
+This child does not make the option a cost decision (evidence, 2026-12-03: faberline/aw#816 for faberline/lumen#557. The supervisor recommended a split into three children, cost 0, no change of direction. It did not execute the split, because child 3 "needs the desk to accept a memory cost". The split itself accepted no cost: child 3 only waited for a measured cost. The desk executed it).
+
+Test only the option that you execute, not the later decision:
+
+1. The option itself spends nothing: no paid run, no paid rerun, no `workflow_dispatch`, no new node pool, no quota.
+2. The option itself accepts no cost and no change of direction. It does not answer the later decision.
+3. Each write of the option is an allowed write of G54.
+
+When the three are true, the item is `類型：中控可決定`. Execute it under G54 in this pass:
+
+- The later decision stays open as its own item. When it needs the owner (money, a cost to accept, a change of direction), open or keep one `decision(<repo>)` item of type `類型：需要使用者` for it only, with `needs-human` (search first, G15). When the measurement does not exist yet, write `cost: not measured` and the sibling that will measure it (G9).
+- Create the child that waits with `blocked`, and a numbered `Waits for:` line alone on its line (G38): `Waits for: #<m>` for the sibling that measures, and `Waits for: faberline/aw#<n>` for the decision issue. Create the sibling and the decision first, so the numbers exist. A line with no number is a spec gap (G38).
+- After the children exist, post one comment on the decision issue that names the child that waits for it.
+- Do not write "the desk executes" or "the supervisor does not execute" for the split because of the later decision.
+
+When the option itself spends money or accepts the cost, it is in "Never in G54": do not execute a part of it.
 
 An item with one of the first seven has the type `類型：需要使用者`.
 Open the `decision` issue in faberline/aw with the labels `decision` and `needs-human` (step 8), and stop work on that item.

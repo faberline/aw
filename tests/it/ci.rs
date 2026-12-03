@@ -160,3 +160,90 @@ fn the_ruleset_needs_a_github_repository() {
     assert_eq!(out.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&out.stderr).contains("--no-ruleset"));
 }
+
+const PAID_CI: &str = r#"jobs:
+  test-workspace:
+    steps:
+      - name: Fetch the previous release
+        run: |
+          scripts/ci/fetch_previous_tape.sh "$RUNNER_TEMP/prev"
+          echo "TAPE_PREVIOUS_BIN=$RUNNER_TEMP/prev" >> "$GITHUB_ENV"
+      - run: cargo test --locked --workspace
+"#;
+
+const PAID: &str = r#"jobs:
+  verify:
+    name: verify exact release gates
+    steps:
+      - run: |
+          cargo test --locked --workspace
+"#;
+
+fn paid_env(name: &str, paid: &str) -> (Output, Value) {
+    let dir = std::env::temp_dir().join(format!("aw-it-paid-env-{}-{name}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("ci.yml"), PAID_CI).unwrap();
+    std::fs::write(dir.join("paid.yml"), paid).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_aw"))
+        .args(["ci", "paid-env", "--ci"])
+        .arg(dir.join("ci.yml"))
+        .arg("--paid")
+        .arg(dir.join("paid.yml"))
+        .output()
+        .unwrap();
+    let report = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
+    (out, report)
+}
+
+#[test]
+fn paid_env_names_the_env_and_the_fetch_script_that_the_paid_workflow_lacks() {
+    let (out, report) = paid_env("gap", PAID);
+    assert_eq!(out.status.code(), Some(1), "{report:#}");
+    assert_eq!(report["schema"], "paid-env-report/1");
+    assert_eq!(report["passed"], false);
+    let missing: Vec<(&str, &str)> = report["missing"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| (g["kind"].as_str().unwrap(), g["name"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        missing,
+        [
+            ("env", "TAPE_PREVIOUS_BIN"),
+            ("script", "scripts/ci/fetch_previous_tape.sh")
+        ]
+    );
+}
+
+#[test]
+fn paid_env_passes_when_the_paid_workflow_has_the_same_setup() {
+    let fixed = PAID.replace(
+        "      - run: |\n",
+        "      - run: scripts/ci/fetch_previous_tape.sh out\n      - env:\n          TAPE_PREVIOUS_BIN: out\n        run: |\n",
+    );
+    let (out, report) = paid_env("same", &fixed);
+    assert!(out.status.success(), "{report:#}");
+    assert_eq!(report["passed"], true);
+    assert_eq!(
+        report["matched_tests"][0],
+        "cargo test --locked --workspace"
+    );
+}
+
+#[test]
+fn paid_env_exits_1_when_a_file_is_missing() {
+    let out = Command::new(env!("CARGO_BIN_EXE_aw"))
+        .args([
+            "ci",
+            "paid-env",
+            "--ci",
+            "/nonexistent/ci.yml",
+            "--paid",
+            "/nonexistent/p.yml",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("could not read /nonexistent/ci.yml"));
+}
