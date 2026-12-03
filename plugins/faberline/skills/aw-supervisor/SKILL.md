@@ -102,6 +102,10 @@ G88 (an acceptance conflict that a split wrote) adds no write: it sets the type 
 Another exception: G91 (below) lets you add `expedite` to an open issue that tracks a test that fails on a red `main`: a `bug` issue at once, a flake issue only at the second failure of that test on `main` in 24 hours.
 The routine prompt must list the G91 label write; without it, that part of G91 does not run, and the label change goes to the desk.
 G89 (an unreadable wait) adds no write: it opens or updates one `pipeline(<repo>)` issue.
+Another exception: G92 (below) lets you add `stage:spec`, `agent:claude`, `p1` and `expedite` to the one issue that you open or reuse for a paid workflow that lacks the test environment of `ci.yml`, a free render check or the failure reason in the job log.
+The routine prompt must list the G92 label writes; without them, the issue has no labels and the label change goes to the desk.
+Another exception: G93 (below) lets you set `p1` and add `expedite` on an open issue for the cause of a failed paid release run.
+The routine prompt must list the G93 label writes; without them, G93 does not run, and the label change goes to the desk.
 Another exception: G90 (below) lets you close a split parent whose children are all closed as completed, and change its labels. It works only when the stored routine prompt allows the close: the prompt must have the G90 sentence of `ROUTINE-PROMPT.md`. Without it, G90 does not run, and the item goes to the desk.
 G81 (a coverage answer) uses the G54 writes. G84 (a decision that names a tdd branch) adds no write.
 G25 (ghost runs) and G27 (the CI queue tracker) do not add writes. G27 only adds comments on faberline/aw#372.
@@ -208,6 +212,8 @@ Look only at these:
 - aj. In a full run: issues with a `stage:*` label and no `blocked` label whose `Waits for:` line names another repository and has no open target (G89, below).
 - al. A red `main` whose failed test an open issue already tracks: a `bug` issue or a flake issue (G91, below).
 - ak. Open split parents whose children are all closed as completed (G90, below).
+- am. Before a `decision` item for a paid run or a tag of a release, and in a full run while one is open: the test environment of the paid workflow against `ci.yml`, the free render check and the failure log (G92, below).
+- an. The newest run of a paid release workflow that failed, and the issue for its cause (G93, below).
 
 ### 5. Find root causes before you act
 
@@ -300,6 +306,7 @@ It has this format:
 
 - First line: `類型：需要使用者` or `類型：中控可決定`.
   Use `需要使用者` only in these cases: money or billing; an action that cannot be undone; deletes; rulesets; visibility; secrets; frozen contracts; a case in the "never in G54" list (G54); you have no recommendation.
+  A split or a step that spends nothing is not "money" because one child waits for a later cost decision: it is `中控可決定`, and only the later decision is `需要使用者` (G54, "A child that waits for a later decision").
   A conflict between the issue text and the spec is not `需要使用者` when one option keeps the acceptance of the issue as written: that option is `中控可決定` and you execute it (G54, "Keep the acceptance as written").
   Use `中控可決定` for all other cases.
   A release tag or a paid run that a test needs is not `需要使用者` when an unreleased build or a run that exists meets the acceptance as written (G56).
@@ -316,7 +323,7 @@ It has this format:
   An empty queue is not a `decision` item when the next work is free: open the release readiness issue yourself (G71). The paid step or the tag that is left after that check is a `需要使用者` item with the number in TWD (G71).
   A `需要使用者` decision issue also gets the label `needs-human`.
   One exception: a decision that the owner answered does not get `needs-human` again (G74). Read its comments before you add the label.
-  The paid step or the tag of a release is a `decision` item only after the two free checks of G75 pass.
+  The paid step or the tag of a release is a `decision` item only after the two free checks of G75 and the three free checks of G92 pass.
   A `中控可決定` item that passes the G54 checks is not sent to the desk: you execute it (G54).
   A coverage answer that keeps the acceptance is a G54 item: you execute it, and it gets no `decision` issue (G81).
   An item that names a branch for the tdd work of an issue must have the pull request lines of G84 in its `執行清單`.
@@ -821,7 +828,7 @@ Do not open a `decision` issue for this.
 This rule has limits:
 
 - It applies only to an issue that this run created for a red `main`.
-- Do not add or change a `stage:*`, `agent:*` or `expedite` label on any other issue. G21, G41, G54, G76, G80, G83, G85, G86, G87, G90 and G91 are the only other label changes.
+- Do not add or change a `stage:*`, `agent:*` or `expedite` label on any other issue. G21, G41, G54, G76, G80, G83, G85, G86, G87, G90, G91, G92 and G93 are the only other label changes.
 - When the fix needs a choice between two options, open a `decision` issue as before (step 5).
 
 #### A release blocker (expedite by decision)
@@ -1037,7 +1044,7 @@ When the queue of a stage is long (G34 names the depth), do this:
 3. Propose a higher priority for it to the desk in a `decision` issue (step 8).
    Write the count and the link of each issue that waits.
    Name the exact label change.
-   Do not change the priority label yourself. The exceptions are the `p0` of a G47 advisory issue and of a G67 pin issue, the `p1` of G76, and the `p1` or `p2` of G85 on an issue that has no priority label.
+   Do not change the priority label yourself. The exceptions are the `p0` of a G47 advisory issue and of a G67 pin issue, the `p1` of G76 and G93, and the `p1` or `p2` of G85 on an issue that has no priority label.
 
 ### Claim and release loop (G37)
 
@@ -1703,7 +1710,7 @@ Use this rule in each full run. A quick run changes only the `更新：` time, s
    Use faberline/keep#278 as the example of the text. Do not copy its facts.
 5. The check is done. Read the closed release readiness issue, its signals and its children.
    - A child issue is open, or a point is not met and has no issue: the check has a gap. Write it on the board. For a point with no issue, open one `decision` item of type `中控可決定` that names the point.
-   - All nine points are met, or each gap is closed, and only a paid step or a tag is left: first read `main` with G73. When its state is "not known" or red, open nothing in this run. When it is green, do the two free checks of G75. When one of them fails, open the issue that G75 names and no `decision` item. When both pass, open one `decision(<repo>)` issue in faberline/aw (search first, G15). Its type is `類型：需要使用者`, with the label `needs-human` (step 8): a paid run, a tag and a release are never a supervisor action (G54, "Never in G54"). The item gives the release path of the readiness issue, each paid step with its number in TWD and the place where that number is written (`shown: <link>`), and the tag. When no number in TWD is written, write `cost: not shown` and name the workflow. Do not estimate a number yourself.
+   - All nine points are met, or each gap is closed, and only a paid step or a tag is left: first read `main` with G73. When its state is "not known" or red, open nothing in this run. When it is green, do the two free checks of G75 and the three free checks of G92. When one of them fails, open the issue that G75 or G92 names and no `decision` item. When all pass, open one `decision(<repo>)` issue in faberline/aw (search first, G15). Its type is `類型：需要使用者`, with the label `needs-human` (step 8): a paid run, a tag and a release are never a supervisor action (G54, "Never in G54"). The item gives the release path of the readiness issue, each paid step with its number in TWD and the place where that number is written (`shown: <link>`), and the tag. When no number in TWD is written, write `cost: not shown` and name the workflow. Do not estimate a number yourself.
    - Nothing is left (the release exists): write that on the board. This rule opens no other issue.
 
 Never start a paid run, a `workflow_dispatch`, a tag or a release under this rule. Open at most one release readiness issue for `<target>` in 14 days.
@@ -2053,7 +2060,7 @@ Then add `stage:spec` and `agent:claude`. Add a priority label only when the iss
 - `p1` when the issue tracks a failure of a required check or of a scheduled gate on the default branch, when it blocks a release (G11), or when it is a report of an outside user (the author test of G78);
 - `p2` in all other cases.
 
-Do not add `expedite` under this rule: G28, G44, G47 and G76 say when an issue gets it. Do not change a priority label that the issue has (G36). Post one comment: `supervisor <repo>, <date>: stage:spec, agent:claude and <pN>, so that a spec run takes the issue (G85)`. Read the labels back (G26). Write one line on the board under `這一輪做了什麼`, with the link.
+Do not add `expedite` under this rule: G28, G44, G47, G76, G80, G91, G92 and G93 say when an issue gets it. Do not change a priority label that the issue has (G36). Post one comment: `supervisor <repo>, <date>: stage:spec, agent:claude and <pN>, so that a spec run takes the issue (G85)`. Read the labels back (G26). Write one line on the board under `這一輪做了什麼`, with the link.
 
 When you open an issue in this pass for a defect (step 5), and no other rule gives it labels, label it in the same pass under this rule. Open no `decision` item that asks the desk only for these labels.
 Label at most 5 issues in one run. Write the rest on the board for the next run.
@@ -2200,6 +2207,82 @@ Then do these, in this order, and read each back (G26):
 
 Never change, skip or delete the test, the workflow or a threshold (G45). Do not close the issue, and do not open a new issue for the same test. Report the issue on the board under `這一輪做了什麼`, with the link.
 The routine prompt must list the G91 label write (add `expedite` to an open `bug` issue, or to a flake issue at the second failure in 24 hours). Without it, write the comment and the rerun, and send the label to the desk as a `中控可決定` item.
+
+### The paid workflow has the test environment, the render check and the failure log (G92)
+
+A paid run can fail on a gap that a free read finds before the run (evidence, 2026-12-03: two paid runs failed, and the desk found both causes, not the supervisor).
+
+- faberline/tape run 47011532545 (faberline/tape#278, faberline/aw#799): `ci.yml` runs `scripts/ci/fetch_previous_tape.sh` and sets `TAPE_PREVIOUS_BIN` before its test jobs. The job `verify exact Tape release gates` of `tape-release-candidate.yml` runs the same `cargo test` lines without them.
+- faberline/sift run 47011824094 (faberline/sift#489): the overlay `k8s/overlays/gke-single-node` sets `spec.logs.agent: disabled`, and single-node renders no metric agent, but phase G1 waits for logs and metrics from the agents. The dry run ran only the cost guard, so no free check rendered the overlay. The reason of the failure was only in the evidence artifact, so the supervisor could not read it.
+
+Use this rule in two cases. Read all facts on the newest commit of the default branch, in this pass (G14):
+
+- After G73 says that `main` is green, and before you open or update a `decision(<repo>)` item for a paid acceptance run, a paid candidate run or a tag of a release. Do it together with the two checks of G75.
+- In a full run, when a `decision(<repo>)` issue in faberline/aw is open and asks for a paid run of `<target>`.
+
+Read the workflow file of each paid step that the release path names, and `ci.yml`. Download each one with `gh api "repos/<target>/contents/.github/workflows/<file>" -H 'Accept: application/vnd.github.raw' > <scratch>/<file>`.
+
+(a) The same test environment as `ci.yml`.
+
+1. Run `aw ci paid-env --ci <scratch>/ci.yml --paid <scratch>/<paid file>`. It reads the two files and starts nothing. It compares each test step of `ci.yml` (`cargo test`, `cargo nextest`, `cargo llvm-cov`) whose test line the paid workflow also runs. For each one it lists each env name and each `scripts/...` setup file that the `ci.yml` step has and the paid workflow does not have: from an `env:` map, from a write to `$GITHUB_ENV`, or from an earlier step of the job. Exit 0: nothing is missing. Exit 1: read `missing`.
+2. Verify each item of `missing` in both files (G14). An item that the paid workflow gives in another way, for example a script that it calls sets the name, is not a gap: write the line that gives it.
+3. Read the lines of `unmatched_ci_tests` too. When the paid workflow runs the same tests in another form (a script, a test binary, a `--no-run` build), compare the setup of those steps by hand, as in step 2.
+4. The check fails when one item is still missing.
+
+(b) A free check renders the paid overlay.
+
+This check is for a paid workflow that deploys a rendered configuration (a kustomize overlay, Helm values, a manifest) and then runs phases or tests on it.
+
+1. Find the overlay or the values file that the paid workflow deploys, and the phases or tests that it selects.
+2. Find a free check of that render: a job of `ci.yml`, or a step of the dry run of the paid workflow (the run that uses no paid node, for example an input `dry_run`). It must render the same overlay and fail when a selected phase needs a component that the render does not have (for example a log agent or a metric agent).
+3. The check passes when that step exists and its newest run on the default branch passed. Name the job, the step and the run.
+4. The check fails when no such step exists, or when the dry run only runs a cost guard. Do not start the dry run yourself: a `workflow_dispatch` is never a supervisor action.
+
+(c) The reason of a failure reaches the job log.
+
+1. Read the steps of the paid workflow that run the phases or the tests.
+2. The check passes when a failed phase or test prints its reason to the job log: the output goes to the log (or through `tee`), or a step that runs on failure prints the failure file or writes an `::error::` line.
+3. The check fails when the reason goes only to a file or to an uploaded artifact. A failed paid run whose job log has no reason is proof: name the run and the artifact.
+
+When a check fails:
+
+- Open one issue in `<target>` for each failed check, or reuse the open one (search first, G15, G43). Titles: `ci: <paid file> lacks the test environment of ci.yml (<names>)`, `ci: a free check renders <overlay> for the phases of <paid file>`, `ci: <paid file> prints the reason of a failed phase to the job log`.
+- The body has the facts with the file, the job, the step and the line of each file, the report of `aw ci paid-env` when it ran, `Waits for: none` alone on its line, and these acceptance criteria: the paid workflow gives each item, or a free check renders the overlay and fails on a missing component, or the job log prints the reason of a failed phase or test; the check runs in `ci` or in the dry run, at no cost; no paid run; no test, threshold, coverage line or timeout changes.
+- Add the labels `stage:spec`, `agent:claude`, `p1` and `expedite`. The next paid run waits for this issue.
+- Do not open the `decision` item in this run. When it is already open, do not close it: post one comment on it with the failed check and the issue link, and say that the next paid run waits for that issue. This is not a new question for the owner (G74).
+- Write one board line for each failed check, with the link, under `這一輪做了什麼`. Do the checks again in the run after each issue is closed.
+
+When all checks pass, write them under the facts of the `decision` item, next to the facts of G75: the exit of `aw ci paid-env` and the matched test lines, the free render check with its run, and the step that prints the failure reason.
+Never dispatch a workflow, start a paid run, rerun a paid job or change a workflow file under this rule.
+The routine prompt must list the G92 issue and its four labels. Without them, open the issue with no labels and send the label change to the desk as a `中控可決定` item.
+
+### The cause of a failed paid release run gets `expedite` (G93)
+
+A failed paid run of a release uses the owner's approval. The next paid ask waits for the issue that fixes the cause. When that issue has only `p1`, a stage in backpressure (G40) takes it late (evidence, 2026-12-03: faberline/aw#817. The supervisor opened faberline/sift#489 for run 47011824094 and faberline/tape#279 for run 47011532545 with `p1` and without `expedite`. G76 did not apply, because the failed run had used the approval. The desk added `expedite`).
+
+Use this rule when all of these are true. Read each one in this pass (G14, G19, G24):
+
+1. A run of a paid release workflow of `<target>` failed: a release candidate workflow or an acceptance workflow (for example `gke-acceptance.yml`, `<repo>-release-candidate.yml`, `<repo>-single-node-acceptance.yml`). Its conclusion is `failure`, and it is the newest run of that workflow.
+2. An issue in `<target>` is for the cause of that run: an issue that this run opens for it (G28, G92), or an open issue whose body, an `aw` signal, or a comment that starts with `desk` names the run id or the run link. An issue that you only think is the cause does not count: verify the cause first (G14).
+3. The issue is open, and it has a `stage:*` label and no `blocked` label.
+
+Then, on that issue only:
+
+- Add `expedite`.
+- Change `p2` or `p3` to `p1`. Add `p1` when the issue has no priority label. Do not change `p0`.
+- Post one comment: `supervisor <repo>, <date>: p1 and expedite, because the next paid run of <file> waits for this issue: failed run <link> (G93)`.
+- Post one comment on the open `decision(<repo>)` issue in faberline/aw that asks for the paid run, or open no new decision when none is open. The comment names the failed run, the issue, and says that the next paid ask waits for it. When no decision is open, write it on the board only.
+- Read the labels back (G26). Write one line on the board under `這一輪做了什麼`, with the links.
+
+This rule has limits:
+
+- At most 3 issues for one failed run. When more issues name the run, set the labels on none of them and send the list to the desk as a `中控可決定` item.
+- It changes no `stage:*` or `agent:*` label, and it does not remove `blocked`.
+- Do not lower a priority, and do not remove `expedite`, under this rule.
+- Do not ask for the next paid run while one of these issues is open. After they are closed, do G73, G75 and G92 again before the `decision` item.
+- When the reason of the failure is only in an artifact that you cannot read, write `not read` and name the artifact (G55). The issue that a desk comment or a signal names for the run still counts under item 2. G92 (c) opens the issue for the missing log.
+
+The routine prompt must list the G93 label writes. Without them, G93 does not run: send the label change to the desk as a `中控可決定` item, with the exact labels.
 
 ### A runner label that GitHub retired (G51)
 

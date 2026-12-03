@@ -3,6 +3,7 @@
 use crate::domain::ci::ports::{BranchRules, CiFiles};
 use crate::domain::work::ports::PortResult;
 
+pub use crate::domain::ci::paid_env::{EnvWorkflow, PaidEnvReport};
 pub use crate::domain::ci::rules::{Finding, Report, Status};
 
 /// The ports the CI check uses. The composition root builds it.
@@ -23,4 +24,9 @@ pub fn check(s: CiServices<'_>) -> PortResult<Report> {
         required.as_deref(),
         &exceptions,
     ))
+}
+
+/// Compare the test environment of a paid workflow with `ci.yml` (G92).
+pub fn paid_env(ci: &EnvWorkflow, paid: &EnvWorkflow) -> PaidEnvReport {
+    crate::domain::ci::paid_env::compare(ci, paid)
 }

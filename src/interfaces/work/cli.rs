@@ -8,7 +8,7 @@ use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 
-use crate::application::ci::{self, CiServices};
+use crate::application::ci::{self, CiServices, EnvWorkflow};
 use crate::application::meta::{self, MetaServices};
 use crate::application::metadoc;
 use crate::application::release::{self, Advanced, ReleaseServices};
@@ -21,7 +21,7 @@ use crate::application::standards::{self, StandardsServices};
 use crate::application::work::{self, ClaimOutcome, Outcome, Services};
 use crate::domain::desk::report::Report;
 use crate::domain::release::receipt::GcpPaths;
-use crate::domain::work::ports::PortError;
+use crate::domain::work::ports::{PortError, PortResult};
 use crate::domain::work::stage::Stage;
 use crate::interfaces::run::commands;
 
@@ -38,6 +38,7 @@ use crate::interfaces::run::commands;
         aw hook    records a worker run start or end from a client hook\n\
         aw runs    lists the recent worker runs\n\
         aw ci check checks ci.yml and the ruleset against docs/standards/ci.md\n\
+        aw ci paid-env compares the test environment of a paid workflow with ci.yml\n\
         aw standards check checks Cargo.toml files against docs/standards/core-reuse.md\n\
         aw meta check checks project README files against the README contract\n\
         aw metadoc check checks a project's README, STATUS and ROADMAP against their contracts\n\
@@ -344,6 +345,26 @@ enum CiCommand {
     /// entries of `aw.toml` and the default-branch ruleset against
     /// docs/standards/ci.md. Prints the report; exits 1 when a check fails.
     Check(CiTarget),
+    /// Compare the test environment of a paid workflow with `ci.yml`
+    /// (supervisor rule G92): each env name and each `scripts/...` setup
+    /// file that a `ci.yml` test step (`cargo test`, `cargo nextest`,
+    /// `cargo llvm-cov`) needs must also be in the paid workflow. It reads
+    /// two local files and starts no run. Prints a `paid-env-report/1`
+    /// document. Exit codes: 0 nothing missing, 1 an item is missing or a
+    /// file cannot be read.
+    PaidEnv(PaidEnvTarget),
+}
+
+/// The two workflow files of `aw ci paid-env`.
+#[derive(Args, Clone, Debug)]
+pub struct PaidEnvTarget {
+    /// The `ci.yml` of the repository.
+    #[arg(long, value_name = "FILE")]
+    pub ci: PathBuf,
+    /// The paid workflow, for example `tape-release-candidate.yml` or
+    /// `gke-acceptance.yml`.
+    #[arg(long, value_name = "FILE")]
+    pub paid: PathBuf,
 }
 
 /// Where `aw ci check` reads from.
@@ -646,6 +667,16 @@ impl Cli {
         }
     }
 
+    /// The target of `aw ci paid-env`, if that is the command.
+    pub fn paid_env_target(&self) -> Option<&PaidEnvTarget> {
+        match &self.command {
+            Command::Ci {
+                command: CiCommand::PaidEnv(target),
+            } => Some(target),
+            _ => None,
+        }
+    }
+
     /// The target of `aw repo check`, if that is the command.
     pub fn repo_target(&self) -> Option<&HygieneTarget> {
         match &self.command {
@@ -823,6 +854,26 @@ pub fn run_ci(services: CiServices<'_>) -> Exit {
     let result = ci::check(services)
         .map_err(anyhow::Error::from)
         .and_then(|report| {
+            print(&report)?;
+            Ok(report.passed)
+        });
+    match result {
+        Ok(true) => Exit::Ok,
+        Ok(false) => Exit::Failed,
+        Err(err) => {
+            eprintln!("aw: {err:#}");
+            Exit::Failed
+        }
+    }
+}
+
+/// Run `aw ci paid-env` on the two parsed files: print the report; exit 1
+/// when an item is missing or a file could not be read.
+pub fn run_paid_env(files: PortResult<(EnvWorkflow, EnvWorkflow)>) -> Exit {
+    let result = files
+        .map_err(anyhow::Error::from)
+        .and_then(|(ci_file, paid)| {
+            let report = ci::paid_env(&ci_file, &paid);
             print(&report)?;
             Ok(report.passed)
         });

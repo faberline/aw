@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use crate::application::ci::CiServices;
+use crate::application::ci::{CiServices, EnvWorkflow};
 use crate::application::meta::MetaServices;
 use crate::application::release::ReleaseServices;
 use crate::application::release_contract::ContractServices;
@@ -14,7 +14,8 @@ use crate::application::security::SecurityServices;
 use crate::application::standards::{RepoTarget, StandardsServices};
 use crate::application::work::Services;
 use crate::domain::ci::ports::{BranchRules, CiFiles};
-use crate::domain::work::ports::Clock;
+use crate::domain::work::ports::{Clock, PortError, PortResult};
+use crate::infrastructure::ci::env::env_workflow;
 use crate::infrastructure::ci::files::origin_repo;
 use crate::infrastructure::ci::{GhBranchRules, GitHubFiles, LocalFiles};
 use crate::infrastructure::meta::LocalMeta;
@@ -26,8 +27,8 @@ use crate::infrastructure::run::LedgerFile;
 use crate::infrastructure::standards::{LocalCore, LocalRepo, is_checkout};
 use crate::infrastructure::work::{GhCli, GitCli, SystemClock};
 use crate::interfaces::work::cli::{
-    self, CiTarget, ContractTarget, Exit, HygieneTarget, MetaTarget, PatrolTarget, PromptTarget,
-    ReceiptTarget, ReleaseCall, SecurityTarget, StandardsTarget,
+    self, CiTarget, ContractTarget, Exit, HygieneTarget, MetaTarget, PaidEnvTarget, PatrolTarget,
+    PromptTarget, ReceiptTarget, ReleaseCall, SecurityTarget, StandardsTarget,
 };
 
 pub fn run() -> ExitCode {
@@ -37,6 +38,9 @@ pub fn run() -> ExitCode {
     };
     if let Some(target) = parsed.ci_target() {
         return exit_code(ci_check(target));
+    }
+    if let Some(target) = parsed.paid_env_target() {
+        return exit_code(cli::run_paid_env(paid_env_files(target)));
     }
     if let Some(target) = parsed.repo_target() {
         return exit_code(repo_check(target));
@@ -112,6 +116,17 @@ fn ci_check(target: &CiTarget) -> Exit {
         files: files.as_ref(),
         rules: rules.as_ref().map(|r| r as &dyn BranchRules),
     })
+}
+
+/// `aw ci paid-env`: read and parse the two local workflow files.
+fn paid_env_files(target: &PaidEnvTarget) -> PortResult<(EnvWorkflow, EnvWorkflow)> {
+    let read = |path: &Path| -> PortResult<EnvWorkflow> {
+        let label = path.display().to_string();
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| PortError(format!("could not read {label}: {e}")))?;
+        env_workflow(&text, &label)
+    };
+    Ok((read(&target.ci)?, read(&target.paid)?))
 }
 
 /// `aw repo check`: the tracked files of the checkout that holds `--dir`

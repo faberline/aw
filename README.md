@@ -277,6 +277,19 @@ of `aw.toml` and the required status checks of the default-branch ruleset.
 Each check `CI1`–`CI11` is `pass`, `fail`, `excepted` or `skipped`. It exits 1
 when a check fails.
 
+`aw ci paid-env` compares the test environment of a paid workflow with
+`ci.yml` (supervisor rule G92). It reads two local files and starts no run.
+
+```bash
+aw ci paid-env --ci .github/workflows/ci.yml --paid .github/workflows/gke-acceptance.yml
+```
+
+It compares each test step of `ci.yml` (`cargo test`, `cargo nextest`,
+`cargo llvm-cov`) whose test line the paid workflow also runs. It lists each
+env name and each `scripts/...` setup file that such a step has in `ci.yml`
+and that the paid workflow does not give. It prints a `paid-env-report/1`
+document and exits 1 when an item is missing or a file cannot be read.
+
 ## Standards check
 
 `aw standards check` checks local checkouts against the
