@@ -65,7 +65,7 @@ fn each_rule_number_is_defined_once() {
         assert_eq!(at.len(), 1, "G{n} is defined in {at:?}");
     }
     let all: Vec<u32> = found.keys().copied().collect();
-    assert_eq!(all, (1..=93).collect::<Vec<u32>>());
+    assert_eq!(all, (1..=95).collect::<Vec<u32>>());
 }
 
 #[test]
@@ -76,4 +76,24 @@ fn the_quick_exit_comes_first_and_names_the_command() {
     assert!(quick < main.find("### 1. Check access").unwrap());
     assert!(main.contains("aw supervise --check --repo"));
     assert!(main.contains("<!-- aw:supervise fp="));
+}
+
+#[test]
+fn the_core_pin_reason_has_a_pass_step_and_a_rule() {
+    // The desk patrol of 2026-12-04: G49 was a section that no step named.
+    let main = read("SKILL.md");
+    let quick = &main[..main.find("## Write authorization").unwrap()];
+    assert!(quick.contains("`full reason=core-pin` means"));
+    assert!(quick.contains("core_pin=<pin>..<newest> core_back=<n>"));
+    let steps = &main
+        [main.find("### 4. Find problems").unwrap()..main.find("### 5. Find root causes").unwrap()];
+    for rule in ["(G49, below)", "(G94, below)", "(G95, below)"] {
+        assert!(steps.contains(rule), "step 4 does not name {rule}");
+    }
+    assert!(main.contains("Its title is exactly `re-pin core to <newest>`"));
+    assert!(main.contains("#### A cancelled check on the newest head"));
+    let prompt = read("ROUTINE-PROMPT.md");
+    assert!(prompt.contains("Under G94 of the skill only:"));
+    assert!(prompt.contains("G93 or G94 above)"));
+    assert!(prompt.contains("with the conclusion `cancelled` on its newest head"));
 }

@@ -260,7 +260,7 @@ A repository with a priority can have a second tdd or review routine.
 **Quick exit.** A routine first asks `aw` if there is work:
 
 - `aw claim --check --agent claude --repo <owner>/<name> --stage <stage>` prints `work ...` (exit 0) or `no-work ... reason=<...>` (exit 2). It writes nothing. After that line it prints one line `unclaimable #N stage=<stage> reason=blocked-signal-unanswered` for each issue that no run can claim.
-- `aw supervise --check --repo <owner>/<name>` prints `quick ...` (exit 0) or `full reason=<...>` (exit 2). It writes nothing.
+- `aw supervise --check --repo <owner>/<name>` prints `quick ...` (exit 0) or `full reason=<...>` (exit 2). It writes nothing. Since aw 0.7.90 it gives `full reason=core-pin` while the repository pins a `core` release that is not the newest one and no open issue names the newest one; the line ends with `core_pin=<pin>..<newest> core_back=<n>` (G49, faberline/aw#821).
 
 You can run the two commands yourself to see what a routine will do.
 

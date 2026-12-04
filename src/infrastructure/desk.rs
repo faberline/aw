@@ -56,9 +56,18 @@ impl<A: Api> GhDesk<A> {
     /// Every row of a list endpoint, page by page (`gh api --paginate` is
     /// refused by the cloud proxy). `path` has a query already.
     pub(crate) fn rows(&self, path: &str) -> Result<Vec<Value>, ReadError> {
+        self.pages(path, '&')
+    }
+
+    /// `rows` for a list endpoint whose `path` has no query.
+    pub(crate) fn list(&self, path: &str) -> Result<Vec<Value>, ReadError> {
+        self.pages(path, '?')
+    }
+
+    fn pages(&self, path: &str, join: char) -> Result<Vec<Value>, ReadError> {
         let mut all = Vec::new();
         for page in 1..=MAX_PAGES {
-            let value = self.json(&format!("{path}&per_page={PAGE}&page={page}"))?;
+            let value = self.json(&format!("{path}{join}per_page={PAGE}&page={page}"))?;
             let rows = match value {
                 Value::Array(rows) => rows,
                 Value::Object(mut o) => match o.remove("workflow_runs") {

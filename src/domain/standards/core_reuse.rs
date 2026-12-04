@@ -47,6 +47,18 @@ const DENIED: [(&str, &str); 3] = [
 pub const GRACE_DAYS: i64 = 7;
 const DAY: i64 = 86_400;
 
+/// `vX.Y.Z` as numbers; anything else is not a release tag. A release
+/// candidate (`-rc.N`) is not one.
+pub fn release_version(tag: &str) -> Option<(u64, u64, u64)> {
+    let mut parts = tag.strip_prefix('v')?.split('.');
+    let v = (
+        parts.next()?.parse().ok()?,
+        parts.next()?.parse().ok()?,
+        parts.next()?.parse().ok()?,
+    );
+    parts.next().is_none().then_some(v)
+}
+
 /// The current `core` release.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CoreRelease {

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use toml::{Table, Value};
 
-use crate::domain::standards::core_reuse::CoreRelease;
+use crate::domain::standards::core_reuse::{CoreRelease, release_version};
 use crate::domain::standards::ports::{CoreSource, RepoFiles};
 use crate::domain::standards::repo::{BuildScript, Dep, Exception, Manifest, Workspace};
 use crate::domain::work::ports::{PortError, PortResult};
@@ -204,17 +204,6 @@ impl LocalCore {
     }
 }
 
-/// `vX.Y.Z` as numbers; anything else is not a release tag.
-fn version(tag: &str) -> Option<(u64, u64, u64)> {
-    let mut parts = tag.strip_prefix('v')?.split('.');
-    let v = (
-        parts.next()?.parse().ok()?,
-        parts.next()?.parse().ok()?,
-        parts.next()?.parse().ok()?,
-    );
-    parts.next().is_none().then_some(v)
-}
-
 impl LocalCore {
     /// The package names under `crates/` at `tag`, read from the git tree.
     /// A clone made with `--no-checkout` has no working tree (aw#590: the
@@ -242,7 +231,7 @@ impl CoreSource for LocalCore {
         // A release candidate (`-rc.N`) is not a `vX.Y.Z` tag: `version` skips it.
         let mut found: Vec<((u64, u64, u64), &str)> = tags
             .split_whitespace()
-            .filter_map(|t| version(t).map(|v| (v, t)))
+            .filter_map(|t| release_version(t).map(|v| (v, t)))
             .collect();
         found.sort();
         let tag = found

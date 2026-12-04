@@ -9,6 +9,8 @@
 //! supervisor still has work that only time brings (the rerun of G15 after
 //! the one-hour hold), so it is never a quick exit (faberline/aw#793).
 
+pub mod core_pin;
+
 use sha2::{Digest, Sha256};
 
 use crate::domain::desk::facts::{CommentFact, IssueFact, RepoFacts};
@@ -40,6 +42,11 @@ pub trait SuperviseSource {
     fn comments(&self, repo: &str, number: u64) -> Result<Vec<CommentFact>, ReadError>;
     /// Is the issue `repo#number` open? An error means it cannot be read.
     fn issue_is_open(&self, repo: &str, number: u64) -> Result<bool, ReadError>;
+    /// The names of the tags of `repo`.
+    fn tags(&self, repo: &str) -> Result<Vec<String>, ReadError>;
+    /// The tags that the root `Cargo.toml` of `repo` pins for a dependency
+    /// from the repository `core` (`owner/name`). Empty when there is none.
+    fn core_pins(&self, repo: &str, core: &str) -> Result<Vec<String>, ReadError>;
 }
 
 /// The issue may wait for a target that its stage run cannot read
@@ -253,6 +260,10 @@ pub enum Reason {
     /// with no open target, and a stage run cannot read a target
     /// (faberline/aw#804).
     UnreadableWait,
+    /// The fingerprint is the same, but the repository pins a `core` release
+    /// that is not the newest one, and no open issue names the newest one
+    /// (G49).
+    CorePin,
     NoBoard,
     NoMarker,
     Changed,
@@ -266,6 +277,7 @@ impl Reason {
             Reason::Red => "red",
             Reason::Unclaimable => "unclaimable",
             Reason::UnreadableWait => "unreadable-wait",
+            Reason::CorePin => "core-pin",
             Reason::NoBoard => "no-board",
             Reason::NoMarker => "no-marker",
             Reason::Changed => "changed",
@@ -287,12 +299,15 @@ pub fn decide(
     red: bool,
     unclaimable: bool,
 ) -> (bool, Reason, Option<i64>) {
-    decide_all(fp, board, now, red, unclaimable, false)
+    decide_all(fp, board, now, red, unclaimable, false, false)
 }
 
 /// `decide`, and an issue in the state `unreadable_wait` (faberline/aw#804)
 /// is never a quick exit too: `Reason::UnreadableWait` takes the place of
 /// `Reason::Same` when `main` is not red and no issue is unclaimable.
+/// A core pin with no issue for the newest release (`core_pin`, G49) is the
+/// last of these: `Reason::CorePin` takes the place of `Reason::Same` when
+/// none of the others is true.
 pub fn decide_all(
     fp: &str,
     board: Option<&str>,
@@ -300,6 +315,7 @@ pub fn decide_all(
     red: bool,
     unclaimable: bool,
     unreadable_wait: bool,
+    core_pin: bool,
 ) -> (bool, Reason, Option<i64>) {
     let Some(body) = board else {
         return (false, Reason::NoBoard, None);
@@ -319,6 +335,8 @@ pub fn decide_all(
                 (false, Reason::Unclaimable, age)
             } else if unreadable_wait {
                 (false, Reason::UnreadableWait, age)
+            } else if core_pin {
+                (false, Reason::CorePin, age)
             } else {
                 (true, Reason::Same, age)
             }
@@ -594,18 +612,48 @@ mod tests {
         }
         .render();
         assert_eq!(
-            decide_all("aa", Some(&b), t0 + 3600, false, false, true),
+            decide_all("aa", Some(&b), t0 + 3600, false, false, true, false),
             (false, Reason::UnreadableWait, Some(60))
         );
         assert_eq!(
-            decide_all("aa", Some(&b), t0 + 3600, false, true, true).1,
+            decide_all("aa", Some(&b), t0 + 3600, false, true, true, false).1,
             Reason::Unclaimable
         );
         assert_eq!(
-            decide_all("aa", Some(&b), t0 + 3600, true, false, true).1,
+            decide_all("aa", Some(&b), t0 + 3600, true, false, true, false).1,
             Reason::Red
         );
         assert_eq!(Reason::UnreadableWait.word(), "unreadable-wait");
+    }
+
+    #[test]
+    fn an_old_core_pin_is_never_a_quick_exit() {
+        let t0 = epoch("2026-11-22T12:00:00Z").unwrap();
+        let b = Marker {
+            fp: "aa".into(),
+            full: "2026-11-22T12:00:00Z".into(),
+        }
+        .render();
+        let with =
+            |fp, red, stuck, wait| decide_all(fp, Some(&b), t0 + 3600, red, stuck, wait, true).1;
+        assert_eq!(
+            decide_all("aa", Some(&b), t0 + 3600, false, false, false, true),
+            (false, Reason::CorePin, Some(60))
+        );
+        assert_eq!(Reason::CorePin.word(), "core-pin");
+        // Each older reason keeps its place.
+        assert_eq!(with("aa", true, false, false), Reason::Red);
+        assert_eq!(with("aa", false, true, false), Reason::Unclaimable);
+        assert_eq!(with("aa", false, false, true), Reason::UnreadableWait);
+        assert_eq!(with("bb", false, false, false), Reason::Changed);
+        assert_eq!(
+            decide_all("aa", Some(&b), t0 + 7 * 3600, false, false, false, true).1,
+            Reason::Stale
+        );
+        assert_eq!(
+            decide_all("aa", None, t0, false, false, false, true).1,
+            Reason::NoBoard
+        );
     }
 
     #[test]

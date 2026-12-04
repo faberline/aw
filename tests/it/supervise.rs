@@ -24,6 +24,13 @@ struct Source {
     open: &'static [&'static str],
     /// The targets that cannot be read.
     denied: &'static [&'static str],
+    /// The tags that `Cargo.toml` pins for `o/core`.
+    pins: &'static [&'static str],
+    /// The tags of `o/core`.
+    tags: &'static [&'static str],
+    /// The title, the body and the comment bodies of issue 615, when it is
+    /// open.
+    repin: Option<(&'static str, &'static str, &'static [&'static str])>,
 }
 
 impl SuperviseSource for Source {
@@ -42,6 +49,12 @@ impl SuperviseSource for Source {
             .chain(self.stuck.map(|(labels, _)| IssueFact {
                 number: 397,
                 labels: labels.iter().map(|l| l.to_string()).collect(),
+                ..IssueFact::default()
+            }))
+            .chain(self.repin.map(|(title, body, _)| IssueFact {
+                number: 615,
+                title: title.into(),
+                body: body.into(),
                 ..IssueFact::default()
             }))
             .collect(),
@@ -80,12 +93,27 @@ impl SuperviseSource for Source {
         }
         Ok(self.open.contains(&key.as_str()))
     }
+    fn tags(&self, repo: &str) -> Result<Vec<String>, ReadError> {
+        assert_eq!(repo, "o/core");
+        if self.fail == Some("tags") {
+            return Err("tags failed".into());
+        }
+        Ok(self.tags.iter().map(|t| t.to_string()).collect())
+    }
+    fn core_pins(&self, repo: &str, core: &str) -> Result<Vec<String>, ReadError> {
+        assert_eq!((repo, core), ("o/r", "o/core"));
+        if self.fail == Some("pins") {
+            return Err("pins failed".into());
+        }
+        Ok(self.pins.iter().map(|t| t.to_string()).collect())
+    }
     fn comments(&self, _: &str, number: u64) -> Result<Vec<CommentFact>, ReadError> {
         if self.fail == Some("comments") {
             return Err("comments failed".into());
         }
-        let bodies = match self.stuck {
-            Some((_, bodies)) if number == 397 => bodies,
+        let bodies = match (self.stuck, self.repin) {
+            (Some((_, bodies)), _) if number == 397 => bodies,
+            (_, Some((_, _, bodies))) if number == 615 => bodies,
             _ => &[],
         };
         Ok(bodies
@@ -269,7 +297,7 @@ fn an_unclaimable_issue_with_the_same_fingerprint_is_a_full_run() {
     assert!(
         stuck
             .to_string()
-            .ends_with(" unclaimable=397 unreadable_wait=none"),
+            .ends_with(" unclaimable=397 unreadable_wait=none core_pin=none core_back=0"),
         "{stuck}"
     );
 }
@@ -288,7 +316,7 @@ fn an_answered_or_a_blocked_issue_is_still_a_quick_exit() {
         assert!(ok.unclaimable.is_empty());
         assert!(
             ok.to_string()
-                .ends_with(" unclaimable=none unreadable_wait=none"),
+                .ends_with(" unclaimable=none unreadable_wait=none core_pin=none core_back=0"),
             "{ok}"
         );
     }
@@ -437,7 +465,7 @@ fn a_stale_cross_repo_wait_with_the_same_fingerprint_is_a_full_run() {
         assert_eq!(c.unreadable_wait, [1]);
         assert!(
             c.to_string()
-                .ends_with(" unclaimable=none unreadable_wait=1"),
+                .ends_with(" unclaimable=none unreadable_wait=1 core_pin=none core_back=0"),
             "{c}"
         );
     }
@@ -453,6 +481,333 @@ fn an_open_target_or_no_other_repo_target_is_still_a_quick_exit() {
     ] {
         assert!(c.quick, "{c}");
         assert!(c.unreadable_wait.is_empty());
-        assert!(c.to_string().ends_with("unreadable_wait=none"), "{c}");
+        assert!(
+            c.to_string()
+                .ends_with("unreadable_wait=none core_pin=none core_back=0"),
+            "{c}"
+        );
     }
+}
+
+const CORE_TAGS: &[&str] = &["v0.6.1", "v0.6.1-rc.1", "v0.6.0", "v0.5.5", "v0.5.4"];
+
+/// The check with a core pin, and a board marker of the same fingerprint
+/// from a full run 116 minutes ago.
+fn with_pin(source: Source) -> aw::application::supervise::Check {
+    let first = run(&source).unwrap();
+    let marker = Marker {
+        fp: first.fp,
+        full: "2026-11-18T09:10:40Z".into(),
+    };
+    run(&Source {
+        board: Some(marker.render()),
+        ..source
+    })
+    .unwrap()
+}
+
+fn pinned(pin: &'static [&'static str]) -> Source {
+    Source {
+        pins: pin,
+        tags: CORE_TAGS,
+        ..Source::default()
+    }
+}
+
+#[test]
+fn a_pin_that_is_the_newest_release_and_no_pin_are_still_a_quick_exit() {
+    for c in [with_pin(pinned(&["v0.6.1"])), with_pin(pinned(&[]))] {
+        assert!(c.quick, "{c}");
+        assert_eq!(c.reason.word(), "same");
+        assert_eq!(c.core_note, None);
+        assert!(c.to_string().ends_with(" core_pin=none core_back=0"), "{c}");
+    }
+    // A repository with no pin does not read the tags of core.
+    let no_pin = with_pin(Source {
+        fail: Some("tags"),
+        ..Source::default()
+    });
+    assert!(no_pin.quick, "{no_pin}");
+    assert_eq!(no_pin.core_note, None);
+}
+
+#[test]
+fn an_old_core_pin_with_the_same_fingerprint_is_a_full_run() {
+    // The desk patrol of 2026-12-04: keep pinned v0.5.5 for 38 hours after
+    // core v0.6.1, and no supervisor opened the issue.
+    for (pin, word, back) in [
+        (&["v0.6.0"][..], "v0.6.0..v0.6.1", 1),
+        (&["v0.5.5"][..], "v0.5.5..v0.6.1", 2),
+        (&["v0.6.1", "v0.5.4"][..], "v0.5.4..v0.6.1", 3),
+    ] {
+        let c = with_pin(pinned(pin));
+        assert!(!c.quick, "{c}");
+        assert_eq!(c.reason.word(), "core-pin");
+        assert_eq!(c.core_pin.word(), word);
+        assert_eq!(c.core_pin.back(), back);
+        assert!(c.to_string().starts_with("full reason=core-pin fp="), "{c}");
+        assert!(
+            c.to_string()
+                .ends_with(&format!(" core_pin={word} core_back={back}")),
+            "{c}"
+        );
+    }
+}
+
+#[test]
+fn an_open_issue_that_names_the_newest_release_stops_the_reason() {
+    let comments: &[&str] = &["supervisor r: the newest core release is v0.6.1 (G49)"];
+    for repin in [
+        ("re-pin core to v0.6.1", "", &[][..]),
+        (
+            "bump the core pin",
+            "pins v0.5.5; current is v0.6.1.",
+            &[][..],
+        ),
+        ("re-pin core to v0.6.0", "", comments),
+    ] {
+        let c = with_pin(Source {
+            repin: Some(repin),
+            ..pinned(&["v0.5.5"])
+        });
+        assert!(c.quick, "{c}");
+        assert_eq!(c.reason.word(), "same");
+        // The line still gives the fact.
+        assert!(
+            c.to_string()
+                .ends_with(" core_pin=v0.5.5..v0.6.1 core_back=2"),
+            "{c}"
+        );
+    }
+    // An issue for an older release, a comment on an issue with another
+    // title, or an issue without the word `core`: the reason stays.
+    for repin in [
+        ("re-pin core to v0.6.0", "", &[][..]),
+        ("bump the core pin", "", comments),
+        ("upgrade everything", "to v0.6.1", &[][..]),
+    ] {
+        let c = with_pin(Source {
+            repin: Some(repin),
+            ..pinned(&["v0.5.5"])
+        });
+        assert!(!c.quick, "{c}");
+        assert_eq!(c.reason.word(), "core-pin");
+    }
+}
+
+#[test]
+fn a_core_pin_that_cannot_be_read_keeps_the_result() {
+    for part in ["tags", "pins"] {
+        let c = with_pin(Source {
+            fail: Some(part),
+            ..pinned(&["v0.5.5"])
+        });
+        assert!(c.quick, "{c}");
+        assert_eq!(c.reason.word(), "same");
+        assert_eq!(c.core_note, Some(format!("{part} failed")));
+        assert!(
+            c.to_string().ends_with(" core_pin=unread core_back=0"),
+            "{c}"
+        );
+    }
+    // The other reasons are as before.
+    let red = with_pin(Source {
+        fail: Some("tags"),
+        main: Some("failure"),
+        ..pinned(&["v0.5.5"])
+    });
+    assert_eq!(red.reason.word(), "red");
+    assert_eq!(red.core_note.as_deref(), Some("tags failed"));
+}
+
+#[test]
+fn core_itself_has_no_core_pin() {
+    use aw::application::supervise::core_of;
+    assert_eq!(core_of("faberline/tape").as_deref(), Some("faberline/core"));
+    assert_eq!(core_of("faberline/core"), None);
+    assert_eq!(core_of("tape"), None);
+}
+
+const MANIFEST: &str = r#"
+[package]
+name = "r"
+repository = "https://github.com/o/core"
+
+[workspace.dependencies]
+cli-std = { git = "https://github.com/o/core", tag = "v0.5.5", default-features = false }
+peer-tls = { git = "https://github.com/o/core.git", tag = "v0.5.5" }
+other = { git = "https://github.com/o/core-x", tag = "v9.9.9" }
+branch = { git = "https://github.com/o/core", branch = "main" }
+serde = "1"
+
+[dependencies.raft-runtime]
+git = "ssh://git@github.com/o/core/"
+tag = "v0.6.0"
+"#;
+
+fn packed(text: &str) -> String {
+    use base64::Engine;
+    let b64 = base64::engine::general_purpose::STANDARD.encode(text);
+    // GitHub breaks the content into lines.
+    let (a, b) = b64.split_at(b64.len() / 2);
+    serde_json::json!({ "content": format!("{a}\n{b}\n") }).to_string()
+}
+
+#[test]
+fn a_manifest_gives_each_core_tag_once() {
+    use aw::infrastructure::supervise::manifest_core_pins;
+    assert_eq!(
+        manifest_core_pins(MANIFEST, "o/core").unwrap(),
+        ["v0.5.5", "v0.6.0"]
+    );
+    assert!(manifest_core_pins(MANIFEST, "o/none").unwrap().is_empty());
+    assert!(manifest_core_pins("", "o/core").unwrap().is_empty());
+    assert_eq!(manifest_core_pins("= x", "o/core").unwrap_err(), "not TOML");
+}
+
+#[test]
+fn gh_reads_the_tags_and_the_core_pins() {
+    let mut m = HashMap::new();
+    m.insert(
+        "repos/o/core/tags".to_string(),
+        r#"[{"name":"v0.6.1"},{"name":"v0.6.0"},{"commit":{}}]"#.to_string(),
+    );
+    m.insert(
+        "repos/o/r/contents/Cargo.toml".to_string(),
+        packed(MANIFEST),
+    );
+    m.insert(
+        "repos/o/bad/contents/Cargo.toml".to_string(),
+        r#"{"content":"***"}"#.to_string(),
+    );
+    m.insert(
+        "repos/o/bin/contents/Cargo.toml".to_string(),
+        r#"{"content":"//79"}"#.to_string(),
+    );
+    m.insert(
+        "repos/o/toml/contents/Cargo.toml".to_string(),
+        packed("= x"),
+    );
+    m.insert(
+        "repos/o/dir/contents/Cargo.toml".to_string(),
+        "[]".to_string(),
+    );
+    let desk = GhDesk::with_api(Paths(m));
+    assert_eq!(desk.tags("o/core").unwrap(), ["v0.6.1", "v0.6.0"]);
+    assert!(desk.tags("o/none").is_err());
+    assert_eq!(
+        desk.core_pins("o/r", "o/core").unwrap(),
+        ["v0.5.5", "v0.6.0"]
+    );
+    // No root manifest (HTTP 404), or a path that is not a file: no pin.
+    assert!(desk.core_pins("o/none", "o/core").unwrap().is_empty());
+    assert!(desk.core_pins("o/dir", "o/core").unwrap().is_empty());
+    for (repo, why) in [
+        ("o/bad", "content is not base64"),
+        ("o/bin", "content is not UTF-8"),
+        ("o/toml", "not TOML"),
+    ] {
+        let err = desk.core_pins(repo, "o/core").unwrap_err();
+        assert!(err.ends_with(why), "{err}");
+    }
+}
+
+/// The binary with a fake `gh`: the repository `o/r` pins `o/core` at
+/// `v0.5.5`, and the board has `board`.
+fn cli_core(name: &str, tags_ok: bool, board: &str) -> (i32, String, String) {
+    let dir = std::env::temp_dir().join(format!("aw-supervise-core-{}-{name}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let manifest =
+        packed("[dependencies]\na = { git = \"https://github.com/o/core\", tag = \"v0.5.5\" }\n");
+    let tags = if tags_ok {
+        r#"echo '[{"name":"v0.6.1"},{"name":"v0.6.0"},{"name":"v0.5.5"}]'"#
+    } else {
+        "echo 'HTTP 403' >&2; exit 1"
+    };
+    let fake = format!(
+        r#"#!/bin/bash
+case "$2" in
+  *"/actions/runs?"*) echo '{{"workflow_runs":[]}}' ;;
+  "repos/o/r/contents/Cargo.toml") cat "$(dirname "$0")/manifest.json" ;;
+  "repos/o/core/tags?"*) {tags} ;;
+  "repos/o/aw/issues?state=open&labels=status"*) cat "$(dirname "$0")/board.json" ;;
+  *) echo '[]' ;;
+esac
+"#
+    );
+    std::fs::write(dir.join("gh"), fake).unwrap();
+    std::fs::write(dir.join("manifest.json"), manifest).unwrap();
+    let rows = serde_json::json!([{ "title": "status(r)", "body": board }]);
+    std::fs::write(dir.join("board.json"), rows.to_string()).unwrap();
+    Command::new("chmod")
+        .arg("+x")
+        .arg(dir.join("gh"))
+        .status()
+        .unwrap();
+    let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap());
+    let out = Command::new(env!("CARGO_BIN_EXE_aw"))
+        .args([
+            "supervise",
+            "--check",
+            "--repo",
+            "o/r",
+            "--board-repo",
+            "o/aw",
+        ])
+        .env("PATH", path)
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    (
+        out.status.code().unwrap(),
+        String::from_utf8(out.stdout).unwrap(),
+        String::from_utf8(out.stderr).unwrap(),
+    )
+}
+
+fn field<'a>(line: &'a str, key: &str) -> &'a str {
+    line.split_whitespace()
+        .find_map(|w| w.strip_prefix(key))
+        .unwrap_or_else(|| panic!("no {key} in {line}"))
+}
+
+#[test]
+fn the_binary_gives_the_reason_core_pin_and_a_note_for_an_unread_pin() {
+    let now = Command::new("date")
+        .args(["-u", "+%Y-%m-%dT%H:%M:%SZ"])
+        .output()
+        .unwrap();
+    let now = String::from_utf8(now.stdout).unwrap().trim().to_string();
+    let (code, first, _) = cli_core("first", true, "no marker");
+    assert_eq!(code, 2, "{first}");
+    assert!(first.starts_with("full reason=no-marker fp="), "{first}");
+    let marker = Marker {
+        fp: field(&first, "fp=").to_string(),
+        full: now,
+    }
+    .render();
+
+    let (code, line, err) = cli_core("old", true, &marker);
+    assert_eq!(code, 2, "{line}");
+    assert!(line.starts_with("full reason=core-pin fp="), "{line}");
+    assert!(
+        line.trim_end()
+            .ends_with(" core_pin=v0.5.5..v0.6.1 core_back=2"),
+        "{line}"
+    );
+    assert_eq!(line.lines().count(), 1);
+    assert!(err.is_empty(), "{err}");
+
+    // The tags of core cannot be read: the check keeps `quick`, and says so.
+    let (code, line, err) = cli_core("unread", false, &marker);
+    assert_eq!(code, 0, "{line}");
+    assert!(line.starts_with("quick reason=same fp="), "{line}");
+    assert!(
+        line.trim_end().ends_with(" core_pin=unread core_back=0"),
+        "{line}"
+    );
+    assert!(
+        err.contains("aw: core pin not read, the check keeps its result: gh api repos/o/core/tags"),
+        "{err}"
+    );
 }

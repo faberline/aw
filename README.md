@@ -83,7 +83,7 @@ first line is `Waits for: none` also sets the `Waits for:` line of the issue
 body to `Waits for: none` (it adds no line to a body that has none).
 
 `aw supervise --check --repo <owner/name>` (0.7.80) writes nothing and prints
-one line: `quick ...` (exit 0) or `full reason=<no-board|no-marker|changed|stale|red|unclaimable|unreadable-wait>`
+one line: `quick ...` (exit 0) or `full reason=<no-board|no-marker|changed|stale|red|unclaimable|unreadable-wait|core-pin>`
 (exit 2); exit 1 is an error. It reads one repository through REST and hashes
 what the supervisor acts on: main and its workflows, the stage and blocked
 counts, the `decision`, `pipeline` and `needs-human` issues, the closed blockers
@@ -103,6 +103,19 @@ with a stage label, no `blocked` label and a `Waits for:` line that names
 another repository, where no target is open (each is closed, or cannot be
 read). With one or more, the same hash gives `full reason=unreadable-wait`
 (supervisor rule G89).
+Since 0.7.90 the check also reads the newest release tag of `<owner>/core`
+(a `vX.Y.Z` tag without `-rc`) and the `core` tags that the root `Cargo.toml`
+of the repository pins. The line ends with `core_pin=<pin>..<newest>
+core_back=<n>` when the oldest pin is `<n>` releases behind, and with
+`core_pin=none core_back=0` when there is no pin or the pin is the newest
+release. With an old pin and no open issue that names the newest release, the
+same hash gives `full reason=core-pin` (supervisor rule G49). An issue names
+the release in its title or body when its title has the word `core`, or in a
+comment when its title has `re-pin core`. `core` itself and a repository with
+no pin never get this reason. When the tags or the manifest cannot be read,
+the check keeps the result that it has without the pin, the line says
+`core_pin=unread core_back=0`, and stderr has one line
+`aw: core pin not read, the check keeps its result: <cause>`.
 
 Since 0.7.83 a comment with the marker `<!-- aw:sent-back -->`, newer than the
 newest signal, sends an issue back to the stage of its label, as a `desk:`
