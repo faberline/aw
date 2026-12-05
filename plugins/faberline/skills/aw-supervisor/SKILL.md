@@ -8,13 +8,13 @@ user-invocable: true
 
 ## Quick exit
 
-Do this before you read the rest of this file. It needs `aw` 0.7.80 or newer. `aw` 0.7.83 or newer never says `quick` while a workflow of `main` is red. `aw` 0.7.84 or newer never says `quick` while an issue is unclaimable (G87). `aw` 0.7.85 or newer never says `quick` while an issue has an unreadable wait (G89). `aw` 0.7.90 or newer never says `quick` while `<target>` pins a `core` release that is not the newest one and no open issue names the newest one (G49). `aw` 0.7.91 or newer never says `quick` while an issue that an `expedite` issue waits for needs `expedite` (G94), or while a merged release waits for a tag that nothing names (G97). With an older `aw`, or when `aw supervise` is an unknown command, skip it and run in full.
+Do this before you read the rest of this file. It needs `aw` 0.7.80 or newer. `aw` 0.7.83 or newer never says `quick` while a workflow of `main` is red. `aw` 0.7.84 or newer never says `quick` while an issue is unclaimable (G87). `aw` 0.7.85 or newer never says `quick` while an issue has an unreadable wait (G89). `aw` 0.7.90 or newer never says `quick` while `<target>` pins a `core` release that is not the newest one and no open issue names the newest one (G49). `aw` 0.7.91 or newer never says `quick` while an issue that an `expedite` issue waits for needs `expedite` (G94), or while a merged release waits for a tag that nothing names (G97). `aw` 0.7.92 or newer never says `quick` while an issue that a worker run opened less than 24 hours ago has no stage label (G99). With an older `aw`, or when `aw supervise` is an unknown command, skip it and run in full.
 
 1. Run `aw supervise --check --repo <owner>/<repo>` (from the routine prompt). It reads through REST and writes nothing. Exit 0 is `quick`, exit 2 is `full`, exit 1 is an error.
 2. `quick`: the state fingerprint is the one in the board and the last full run is under 6 hours old. Do only this, then stop and do not read the rest of this file:
    - Read the body of the board `status(<repo>)` (step 10). Replace the time after `更新：` with `date -u` of this run. Change nothing else, the marker line included. PATCH the body from a file (G22, G26).
    - Final answer, one line: `快速結束：沒有變化（<fp>）`.
-3. `full`, an error, or no marker in the board: run the whole skill. The first line starts with `full reason=` and gives the reason: `no-board`, `no-marker`, `changed`, `stale`, `red`, `unclaimable`, `unreadable-wait`, `core-pin`, `expedite-blocker` or `untagged-release`.
+3. `full`, an error, or no marker in the board: run the whole skill. The first line starts with `full reason=` and gives the reason: `no-board`, `no-marker`, `changed`, `stale`, `red`, `unclaimable`, `unreadable-wait`, `core-pin`, `expedite-blocker`, `untagged-release` or `unlabelled-new`.
    `full reason=red` means: the fingerprint is the one in the board, but the newest run of a workflow of `main` failed. A red `main` has work that only time brings, for example the rerun of G15 after the one-hour hold, so the run is full each time until `main` is green (faberline/aw#793).
    `full reason=unclaimable` means: the fingerprint is the one in the board, but no run can claim an issue. Since `aw` 0.7.84 the line ends with `unclaimable=<issue numbers>` or `unclaimable=none`. Use G87 (below) for each number, also when the reason is another one.
    `full reason=unreadable-wait` means: the fingerprint is the one in the board, but an issue has a `Waits for:` line that names another repository and no target is open. Since `aw` 0.7.85 the line has `unreadable_wait=<issue numbers>` or `unreadable_wait=none` after `unclaimable=`. Use G89 (below) for each number, also when the reason is another one.
@@ -22,9 +22,10 @@ Do this before you read the rest of this file. It needs `aw` 0.7.80 or newer. `a
    Since `aw` 0.7.91 the line then has `core_cr3_h=<hours>`: the whole hours to the CR3 deadline of a pin one release back (a negative number is past). `0` is also the value for a pin two or more releases back, which has no grace. `none` means no old pin. `unread` means that `aw` could not read the pin or the commit date of the newest release. G49 step 5 uses this value. It gives no reason of its own.
    `full reason=expedite-blocker` means: the fingerprint is the one in the board, but an open `expedite` issue waits for an issue that has no `expedite`. Since `aw` 0.7.91 the line ends with `expedite_blockers=<issue numbers>` or `expedite_blockers=none`, at most 5 numbers. `expedite_blockers=unread` means that the events of a candidate could not be read: the check keeps its result, and stderr has one line `aw: expedite blockers not read`. Use G94 (below) for each number, also when the reason is another one. The reason comes again in each run until each number has `expedite` or leaves the list.
    `full reason=untagged-release` means: the fingerprint is the one in the board, but the version in the root `Cargo.toml` of the default branch is newer than the newest release tag, and no open issue and no `decision(<repo>)` issue names the new tag. Since `aw` 0.7.91 the line ends with `core_pin_ignored=<n> untagged=<tag>`: `<n>` is the number of old `core` pins that `aw.toml` keeps on purpose (G49), and `untagged=` is the tag that nothing names, `none`, `off` (`aw.toml` turns the check off), or `unread`. With `unread` the check keeps its result, and stderr has one line `aw: untagged release not read`. Use G97 (below) when the value is a tag, also when the reason is another one. The check gives this reason only when the `ci` run of the newest commit of the default branch ended with success. The reason comes again in each run until an issue or a `decision` item names the tag, or the board holds it with the G97 marker.
+   `full reason=unlabelled-new` means: the fingerprint is the one in the board, but an open issue that a worker run opened less than 24 hours ago has no `stage:*` label. Since `aw` 0.7.92 the line ends with `unlabelled_new=<issue numbers>` or `unlabelled_new=none`, at most 10 numbers. `unlabelled_new=unread` means that the creation times could not be read: the check keeps its result, and stderr has one line `aw: new unlabelled issues not read`. Use G99 (below) for each number, also when the reason is another one. The reason comes again in each run until each number has its labels, is 24 hours old, or is in the G99 marker of the board.
 4. At the end of a full run, after your last write, run the check again and write its `fp` in the board (step 10) as `<!-- aw:supervise fp=<fp> full=<UTC time> -->`, with `date -u +%Y-%m-%dT%H:%M:%SZ`. The second run counts your own writes. If the second check fails, write no marker: the next run is a full run.
 
-The fingerprint covers: the main commit and the result of its workflows (G28), the count of `stage:spec`, `stage:tdd` and `stage:review` issues, `blocked` issues with their update times and their closed blockers (G10, G53), `decision`, `pipeline` and `needs-human` issues with their update times (G21, G54), queued and running runs, and open pull requests with their update time, merge state and failed checks. The UTC day changes at 04:00 (a full run each day, for G47). The blockers of `expedite` issues are not in the fingerprint either: the check reads them in each run. The core pin is not in the fingerprint: the check reads it in each run, and an open issue that names the newest `core` release stops the reason `core-pin` (the title or the body of an issue whose title has the word `core`, or a comment on an issue whose title has `re-pin core`). The untagged release is not in the fingerprint: the check reads it in each run, and an open issue or a `decision(<repo>)` issue that names the tag, the G97 marker of the board or `aw.toml` stops the reason `untagged-release`. The fingerprint cannot see: a time-based item (stuck stage, quiet routine, slow queue), a comment on an issue that has no control label, and the check of a pull request that stays green. A full run at least every 6 hours covers them.
+The fingerprint covers: the main commit and the result of its workflows (G28), the count of `stage:spec`, `stage:tdd` and `stage:review` issues, `blocked` issues with their update times and their closed blockers (G10, G53), `decision`, `pipeline` and `needs-human` issues with their update times (G21, G54), queued and running runs, and open pull requests with their update time, merge state and failed checks. The UTC day changes at 04:00 (a full run each day, for G47). The blockers of `expedite` issues are not in the fingerprint either: the check reads them in each run. The core pin is not in the fingerprint: the check reads it in each run, and an open issue that names the newest `core` release stops the reason `core-pin` (the title or the body of an issue whose title has the word `core`, or a comment on an issue whose title has `re-pin core`). The untagged release is not in the fingerprint: the check reads it in each run, and an open issue or a `decision(<repo>)` issue that names the tag, the G97 marker of the board or `aw.toml` stops the reason `untagged-release`. The new unlabelled issues are not in the fingerprint: the check reads them in each run, and the G99 marker of the board stops the reason `unlabelled-new` for the numbers in it. The fingerprint cannot see: a time-based item (stuck stage, quiet routine, slow queue), a comment on an issue that has no control label, and the check of a pull request that stays green. A full run at least every 6 hours covers them.
 
 The supervisor watches the pipeline of one repository.
 The routine prompt gives the repository as `<owner>/<repo>`.
@@ -120,6 +121,8 @@ Another exception: the second part of G86 (below, "A cancelled check on the newe
 The routine prompt must list these G86 writes with the word `cancelled`; without them, that part of G86 does not run, and the item goes to the desk.
 Another exception: G94 (below) lets you add `expedite` to an open issue of `<target>` that an open `expedite` issue of `<target>` waits for.
 The routine prompt must list the G94 label write; without it, G94 does not run, and the label change goes to the desk.
+Another exception: G99 (below) lets you add `stage:spec`, `agent:claude` and, when the issue has no priority, the priority label of its parent to a new open issue that a worker run opened.
+The routine prompt must list the G99 label writes; without them, G99 does not run, and the label change goes to the desk.
 G95 (a yanked crate version) adds no write: it opens one issue in `<target>` and labels it under G85, and it opens or updates one `pipeline(yanked)` issue in faberline/aw.
 G97 (a merged release preparation with no tag) adds no write: it opens one `decision(<repo>)` issue of type `需要使用者`.
 Another exception: G98 (below) lets you add `stage:spec`, `agent:claude`, `p1` and, when a waiting issue has `expedite`, `expedite` to the one release issue that you open for a merged fix that an issue of another repository waits for.
@@ -237,6 +240,7 @@ Look only at these:
 - ar. In a full run: issues whose newest review signal is `failed` for a required check and that have a newer tdd `ready` signal (G96, below).
 - as. In a full run, and in each run whose check line has an `untagged=` value that is not `none`: a version on the default branch that is newer than the newest tag and that nothing names (G97, below).
 - at. In a full run: fixes merged after the newest tag that an `expedite` or `p1` issue of another repository waits for (G98, below).
+- au. In a full run, and in each run whose check line has an `unlabelled_new=` value that is not `none`: open issues with no `stage:*` label that a worker run opened less than 24 hours ago (G99, below).
 
 ### 5. Find root causes before you act
 
@@ -447,6 +451,7 @@ Write it in Traditional Chinese (Taiwan):
 - `## 封鎖檢查` (G53): `檢查 <N> 個 blocked issue；解除或改指 <M> 個：#a, #b`, and the time of the sweep. Write the issue numbers that need a decision, one line each.
 - The marker line of the quick exit, directly under `更新：`.
 - The `aw:untagged` marker of G97, on its own line, while its issue is open.
+- The `aw:unlabelled` marker of G99, on its own line, while a number in it is open and less than 24 hours old.
 - `## 已解除但沒人接手`.
 - `## 排隊太久` (G34): each issue with a `stage:*` label, without `blocked`, not touched for more than 2 hours, one line each. Write `none` when there are none.
 - `## 這一輪做了什麼`.
@@ -852,7 +857,7 @@ Do not open a `decision` issue for this.
 This rule has limits:
 
 - It applies only to an issue that this run created for a red `main`.
-- Do not add or change a `stage:*`, `agent:*` or `expedite` label on any other issue. G21, G41, G49, G54, G76, G80, G83, G85, G86, G87, G90, G91, G92, G93, G94, G96 and G98 are the only other label changes.
+- Do not add or change a `stage:*`, `agent:*` or `expedite` label on any other issue. G21, G41, G49, G54, G76, G80, G83, G85, G86, G87, G90, G91, G92, G93, G94, G96, G98 and G99 are the only other label changes.
 - When the fix needs a choice between two options, open a `decision` issue as before (step 5).
 
 #### A release blocker (expedite by decision)
@@ -2117,7 +2122,7 @@ Use this rule for an open issue of `<target>` when all of these are true. Read e
 
 1. It is not a pull request. It has no `stage:*` label, no `agent:*` label and no `blocked` label.
 2. It has no open sub-issue (`gh api repos/<target>/issues/<n>/sub_issues`), no open issue has `aw:child parent=<n>`, and it is not a parent of G13.
-3. This supervisor opened it (step 5, G43, G44 or another rule that opens an issue), or it is older than 24 hours (`created_at`, compared with `date -u`).
+3. This supervisor opened it (step 5, G43, G44 or another rule that opens an issue), or it is older than 24 hours (`created_at`, compared with `date -u`). A younger issue that a worker run opened does not wait for this age: use G99.
 4. Its text asks no person for a decision of product direction, a payment, a tag or a release. It is not a `release readiness` or a `release: publish` issue (G71 and G78 label those), and not a `status` or `decision` issue.
 5. No `desk:` comment on it says to leave it without labels.
 
@@ -2573,4 +2578,31 @@ A thing that can be read is a release tag, an issue or a pull request, a workflo
 
 G38 is unchanged: it adds `blocked` for an open `Waits for:` prerequisite, and G52 reads that prerequisite again in each run, so a merged prerequisite is found in the same run.
 This rule adds no write. The routine prompt needs no new line.
+
+### A new issue that a worker run opened with no stage label (G99)
+
+A worker run adds no label to an issue that it opens: labels belong to the plan step. G85 waits 24 hours for such an issue, so no run can claim it for a day (evidence, 2026-12-05: faberline/aw#831. The tdd runs of faberline/rsqlite opened nine tracking issues, #197 to #199, #201 to #203 and #205 to #207, with no label. The supervisor saw the first three and did not act, because they were less than 24 hours old. The desk added the labels).
+
+Use this rule in each full run, and in each run whose check line has an `unlabelled_new=` value that is not `none` (step 4 au). Since `aw` 0.7.92 the check line ends with `unlabelled_new=<issue numbers>`, at most 10. In a full run, also read the open issues yourself, because the check can say `unread`. Read each fact in this pass (G19, G24).
+
+An open issue of `<target>` is in this rule when all of these are true:
+
+1. It is not a pull request. It has no `stage:*` label, no `agent:*` label and no `blocked` label. It has no `status`, `decision`, `pipeline` or `needs-human` label.
+2. It is less than 24 hours old (`created_at`, compared with `date -u`). An older issue is for G85.
+3. A worker run opened it. The body shows this in one of two ways: its last line is the `aw` footer, the line that starts with `_Generated by [Claude Code](https://claude.ai/code`; or a line that starts with `Tracks` names a parent issue of `<target>`.
+4. This supervisor did not open it. An issue that this supervisor opens stays under G85 and the rule that opens it.
+5. It passes conditions 2, 4 and 5 of G85: no open sub-issue or child, not a `release readiness` or `release: publish` issue, and no `desk:` comment that says to leave it without labels.
+
+An issue that a person opened has neither mark of condition 3. It stays under G85, with its 24 hours.
+
+Then read the body. Pick one:
+
+- **The body asks the desk or the owner for a decision** (product direction, a payment, a tag, a release, a change of an acceptance criterion, or a choice between two results). Put it in a `decision` item by the existing rules (step 6: the type, the options and the `執行清單`). Add no stage label.
+- **It asks for no decision.** In the same pass, add `stage:spec` and `agent:claude`. When the issue has no priority label, add the priority label of the parent issue, the one that the `Tracks` line names. With no parent, or a parent with no priority label, add `p2`, or `p1` in a `p1` case of G85. Do not change a priority label that the issue has (G36). Do not add `expedite`. Post no comment. Read the labels back (G26). Write one line on the board under `這一輪做了什麼`, with the link.
+
+Label at most 10 issues in one pass under this rule. This count is separate from the 5 of G85. Write the rest on the board: the next run takes them.
+
+For each issue of the check line that this pass leaves without a stage label for a reason other than the count of 10 (a decision item, condition 4 or 5, or a missing routine prompt sentence), keep one marker line in the board body, on its own line: `<!-- aw:unlabelled held=<n>,<n> -->`. The check does not name these numbers again, so the run can be quick. Remove a number when its issue is closed, has a stage label, or is 24 hours old. Remove the line when no number is left.
+
+The routine prompt must list the G99 label writes. Without them, G99 does not run: send the label change to the desk as a `中控可決定` item, and put the numbers in the marker.
 

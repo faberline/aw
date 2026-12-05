@@ -12,7 +12,7 @@ use crate::domain::supervise::core_pin::{
 use crate::domain::supervise::untagged::{self, Untagged};
 use crate::domain::supervise::{
     Reason, SuperviseSource, Waiting, decide_all, expedite, may_be_unclaimable,
-    names_other_repo_wait, snapshot, unclaimable, unreadable_wait,
+    names_other_repo_wait, snapshot, unclaimable, unlabelled, unreadable_wait,
 };
 
 /// The answer of the check.
@@ -53,6 +53,13 @@ pub struct Check {
     /// Why `untagged` is `Unread`. The check keeps the result that it has
     /// without it.
     pub untagged_note: Option<String>,
+    /// The new issues of worker runs with no stage label, at most
+    /// `unlabelled::LIMIT` (G99).
+    pub unlabelled_new: Vec<u64>,
+    /// Why the creation times for `unlabelled_new` could not be read. The
+    /// list is then empty, the line says `unlabelled_new=unread`, and the
+    /// check keeps the result that it has without it.
+    pub unlabelled_note: Option<String>,
 }
 
 /// Issue numbers as the value of a field of the line: `7,9` or `none`.
@@ -71,7 +78,7 @@ impl fmt::Display for Check {
             .map_or("none".to_string(), |m| m.to_string());
         write!(
             f,
-            "{} reason={} fp={} last_fp={} full_age_min={age} {} unclaimable={} unreadable_wait={} core_pin={} core_back={} core_cr3_h={} expedite_blockers={} core_pin_ignored={} untagged={}",
+            "{} reason={} fp={} last_fp={} full_age_min={age} {} unclaimable={} unreadable_wait={} core_pin={} core_back={} core_cr3_h={} expedite_blockers={} core_pin_ignored={} untagged={} unlabelled_new={}",
             if self.quick { "quick" } else { "full" },
             self.reason.word(),
             self.fp,
@@ -87,7 +94,11 @@ impl fmt::Display for Check {
                 None => numbers(&self.expedite_blockers),
             },
             self.core_ignored,
-            self.untagged.word()
+            self.untagged.word(),
+            match self.unlabelled_note {
+                Some(_) => "unread".to_string(),
+                None => numbers(&self.unlabelled_new),
+            }
         )
     }
 }
@@ -207,6 +218,25 @@ fn read_expedite_blockers(
     Ok(found)
 }
 
+/// The new issues of G99. A repository with no candidate reads nothing.
+fn read_unlabelled_new(
+    source: &dyn SuperviseSource,
+    repo: &str,
+    facts: &RepoFacts,
+    board: Option<&str>,
+    now: i64,
+) -> Result<Vec<u64>, ReadError> {
+    let candidates = unlabelled::candidates(facts, board);
+    if candidates.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(unlabelled::new_ones(
+        &candidates,
+        &source.newest_issues(repo)?,
+        now,
+    ))
+}
+
 /// Read `repo` and its board in `board_repo` at the Unix time `now`.
 pub fn check(
     source: &dyn SuperviseSource,
@@ -258,6 +288,12 @@ pub fn check(
         Ok(found) => (found, None),
         Err(e) => (Vec::new(), Some(e)),
     };
+    // And for the creation times of the G99 candidates.
+    let (unlabelled_new, unlabelled_note) =
+        match read_unlabelled_new(source, repo, &facts, board.as_deref(), now) {
+            Ok(found) => (found, None),
+            Err(e) => (Vec::new(), Some(e)),
+        };
     let waiting = Waiting {
         red: snap.red,
         unclaimable: !stuck.is_empty(),
@@ -265,6 +301,7 @@ pub fn check(
         core_pin: needs_issue,
         expedite_blocker: !expedite_blockers.is_empty(),
         untagged: untagged_waits,
+        unlabelled_new: !unlabelled_new.is_empty(),
     };
     let (quick, reason, full_age_min) = decide_all(&snap.fp, board.as_deref(), now, waiting);
     let last_fp = board
@@ -288,5 +325,7 @@ pub fn check(
         core_ignored,
         untagged,
         untagged_note,
+        unlabelled_new,
+        unlabelled_note,
     })
 }
