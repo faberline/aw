@@ -105,7 +105,9 @@ read). With one or more, the same hash gives `full reason=unreadable-wait`
 (supervisor rule G89).
 Since 0.7.90 the check also reads the newest release tag of `<owner>/core`
 (a `vX.Y.Z` tag without `-rc`) and the `core` tags that the root `Cargo.toml`
-of the repository pins. The line ends with `core_pin=<pin>..<newest>
+of the repository pins. Since 0.7.94, when the repository has no root
+`Cargo.toml`, the check reads each `Cargo.toml` of the tree of the default
+branch. The line ends with `core_pin=<pin>..<newest>
 core_back=<n>` when the oldest pin is `<n>` releases behind, and with
 `core_pin=none core_back=0` when there is no pin or the pin is the newest
 release. With an old pin and no open issue that names the newest release, the

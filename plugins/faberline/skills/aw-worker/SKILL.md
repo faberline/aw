@@ -465,7 +465,11 @@ Read code through the GitHub API when you do not need the clone:
      criterion <quote>`, the reason, and the option that keeps the criterion
      as written. A criterion with a desk decision on record (a `desk:` comment
      or a decision issue) is `changed: desk decision <link>` and does not stop
-     `ready` (evidence: faberline/core#650. The spec replaced the criterion
+     `ready`. With no such record, do not write `changed: desk decision`,
+     also for a criterion that is false on the default branch: report
+     `blocked` with the proof, the file and the line (evidence:
+     faberline/rsqlite#198, faberline/aw#839; aw-supervisor G100).
+     (Evidence for the rule: faberline/core#650. The spec replaced the criterion
      "a free test (kind) fails for the cause before the fix and passes after
      it" with unit tests and did not say so; aw-supervisor G64).
   7. **Out of scope**: what not to change.

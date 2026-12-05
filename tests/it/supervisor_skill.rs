@@ -196,4 +196,45 @@ fn the_rule_for_a_false_worker_criterion_has_a_step_and_a_prompt_sentence() {
     let prompt = read("ROUTINE-PROMPT.md");
     assert!(prompt.contains("Under G100 of the skill only:"));
     assert!(prompt.contains("G98, G99 or G100 above)"));
+    // faberline/aw#839: a tdd `blocked` signal, and the spec run that must block.
+    assert!(steps.contains("Spec or tdd `blocked` signals"));
+    for text in [
+        "a spec or tdd `blocked` signal",
+        "or the spec signal that it names",
+        "a tdd issue keeps `stage:tdd`",
+    ] {
+        assert!(rule.contains(text), "G100 does not say: {text}");
+    }
+    assert!(
+        prompt
+            .contains("the newest spec or tdd `blocked` signal (or the spec signal that it names)")
+    );
+    assert!(prompt.contains("remove the label `blocked` and change no other label"));
+    let worker = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("plugins/faberline/skills/aw-worker/SKILL.md"),
+    )
+    .unwrap();
+    assert!(worker.contains("With no such record, do not write `changed: desk decision`"));
+}
+
+#[test]
+fn the_core_pin_rule_opens_an_entry_issue_for_a_pin_that_is_old_on_purpose() {
+    // faberline/aw#839 (comment) and faberline/aw#838.
+    let main = read("SKILL.md");
+    let start = main.find("(G49)\n").expect("the G49 rule");
+    let rule = &main[start..];
+    let rule = &rule[..rule.find("\n### ").unwrap()];
+    for text in [
+        "open no re-pin issue for that pin",
+        "Open one issue `add intentional_old_pins entry for <dependency>`",
+        "the labels `stage:spec`, `agent:claude` and `p2`",
+        "Since `aw` 0.7.94 a repository with no root `Cargo.toml`",
+    ] {
+        assert!(rule.contains(text), "G49 does not say: {text}");
+    }
+    let prompt = read("ROUTINE-PROMPT.md");
+    assert!(prompt.contains(
+        "`p2` to the one issue that this run creates for a missing `intentional_old_pins` entry"
+    ));
 }
