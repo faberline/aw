@@ -88,7 +88,7 @@ highest `vX.Y.Z` tag in the `core` checkout.
 
 | Check | Fails when |
 |---|---|
-| CR0 | an exception has no known check or no reason |
+| CR0 | an exception has no known check or no reason, or an `intentional_old_pins` entry has no name or no reason |
 | CR1 | a `core` dependency uses `branch`, `rev`, no tag, or a path outside the repository |
 | CR2 | a repository pins more than one `core` tag |
 | CR3 | a repository pins a tag other than the current `core` release, except the release just before it for `GRACE_DAYS` (7) days |
@@ -124,6 +124,27 @@ path = "Cargo.toml"
 An excepted finding is still printed and counted. It does not fail the run.
 `aw.toml` holds the exceptions because `aw` owns this standard. `ddd.toml`
 stays owned by the S3 checker.
+
+### An old pin on purpose
+
+Some repositories keep one `core` dependency on an old release on purpose, for
+example for an upgrade test. List each one in `aw.toml` with the dependency
+name (the key in `Cargo.toml`) and a reason:
+
+```toml
+[standards.core_reuse]
+intentional_old_pins = [
+  { name = "raft-runtime-v0414", reason = "the upgrade test of defer#328" },
+]
+```
+
+- A listed dependency that pins only a tag is not part of CR2 and CR3. The
+  report prints it as an excepted CR3 line when its tag is not the current
+  release.
+- A listed dependency that uses `branch` or `rev` is not left out.
+- An entry with no name or no reason fails CR0 and leaves nothing out.
+- `aw supervise --check` leaves the listed pins out of `core_pin=` and counts
+  them in `core_pin_ignored=` (since `aw` 0.7.91).
 
 ## Measured state, 2026-10-14
 

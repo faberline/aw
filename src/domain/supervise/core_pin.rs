@@ -8,7 +8,18 @@
 //! check keeps its result.
 
 use crate::domain::desk::facts::IssueFact;
-use crate::domain::standards::core_reuse::release_version;
+use crate::domain::desk::time::epoch;
+use crate::domain::standards::core_reuse::{GRACE_DAYS, release_version};
+
+/// The tags of `core` that the root manifest of a repository pins.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Pins {
+    /// The tags that count.
+    pub tags: Vec<String>,
+    /// The tags of the dependencies that `intentional_old_pins` of `aw.toml`
+    /// names (faberline/aw#825).
+    pub ignored: Vec<String>,
+}
 
 /// The core pin of one repository.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -49,6 +60,35 @@ impl CorePin {
         match self {
             CorePin::Behind { newest, .. } => Some(newest),
             _ => None,
+        }
+    }
+}
+
+/// The whole hours from `now` to the CR3 deadline of a pin that is one
+/// release back: `GRACE_DAYS` after `released`, the commit date of the newest
+/// release tag. Negative when the deadline is past. `None` for a date that
+/// cannot be read.
+pub fn cr3_hours_left(released: &str, now: i64) -> Option<i64> {
+    epoch(released).map(|at| (at + GRACE_DAYS * 86_400 - now).div_euclid(3600))
+}
+
+/// The value of `core_cr3_h=` in the check line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cr3 {
+    /// The pin is not behind: CR3 has no deadline.
+    None,
+    /// The hours left. `0` for a pin two or more releases back: no grace.
+    Hours(i64),
+    /// The pin or the date of the release could not be read.
+    Unread,
+}
+
+impl Cr3 {
+    pub fn word(self) -> String {
+        match self {
+            Cr3::None => "none".into(),
+            Cr3::Hours(h) => h.to_string(),
+            Cr3::Unread => "unread".into(),
         }
     }
 }
@@ -203,6 +243,29 @@ mod tests {
         assert_eq!(pin(&["v0.6.0-rc.1"]), behind("v0.6.0-rc.1", 2));
         assert_eq!(CorePin::Unread.word(), "unread");
         assert_eq!(CorePin::Unread.back(), 0);
+    }
+
+    #[test]
+    fn the_cr3_deadline_is_seven_days_after_the_newest_release() {
+        let at = |text| epoch(text).unwrap();
+        let released = "2026-11-30T11:24:00Z";
+        assert_eq!(cr3_hours_left(released, at(released)), Some(168));
+        assert_eq!(
+            cr3_hours_left(released, at("2026-12-04T16:25:00Z")),
+            Some(66)
+        );
+        assert_eq!(
+            cr3_hours_left(released, at("2026-12-07T11:24:00Z")),
+            Some(0)
+        );
+        assert_eq!(
+            cr3_hours_left(released, at("2026-12-07T11:24:01Z")),
+            Some(-1)
+        );
+        assert_eq!(cr3_hours_left("soon", 0), None);
+        assert_eq!(Cr3::None.word(), "none");
+        assert_eq!(Cr3::Hours(-3).word(), "-3");
+        assert_eq!(Cr3::Unread.word(), "unread");
     }
 
     #[test]

@@ -7,6 +7,11 @@ org = "faberline"
 repos = ["sift", "core", "lumen", "som", "defer", "tape", "relay", "keep", "kit"]
 aw = "aw"
 
+# `aw supervise --check`: aw moves its version in a normal pull request, so a
+# version with no tag is not a release that waits (supervisor rule G97).
+[supervise]
+untagged_release = false
+
 # S8 test coverage: docs/standards/coverage.md. CI raises `line`; it never
 # goes down.
 [standards.coverage]

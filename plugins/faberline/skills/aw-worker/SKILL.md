@@ -772,6 +772,13 @@ Read code through the GitHub API when you do not need the clone:
 - On rework, do not remove required items from the pull request body.
   The body keeps the one `Closes #<n>` line. It also keeps each item that
   `aw ci check` or the review requires. Add to the body; do not drop items.
+- Do not report `ready` while a required check of your pull request is red.
+  Read the checks of the current head first. A red check of an older head is
+  not a reason to wait when the new commits fix its cause, a merge of the
+  default branch included: say so in the report file. When you cannot fix the
+  cause, report `blocked` with the check name and the message. Never lower a
+  threshold, widen a tolerance, add an exclusion or skip a test to make a
+  check green (supervisor rule G96).
 - With a clean tree, run `$AW report <who> ready -F <file>` in the clone.
   The file becomes the pull request body after `Closes #<n>`: summary,
   changes, the checks you ran and their results. `aw` writes the

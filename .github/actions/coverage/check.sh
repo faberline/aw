@@ -12,6 +12,8 @@
 # same file on the pull request base; leave it out on a push. A path that
 # does not exist counts as a file with no [standards.coverage].
 # COVERAGE_ROOT (default: the current directory) is cut from file names.
+# COVERAGE_FILES_OUT (optional) gets one line "<uncovered> <lines> <file>" for
+# each counted file with an uncovered line (files.sh).
 #
 # Prints a JSON report on stdout. Appends a Markdown report to
 # GITHUB_STEP_SUMMARY when it is set. Exits 1 when a check fails.
@@ -124,8 +126,17 @@ def status(ok): if ok then "pass" else "fail" end;
          percent: (.summary.lines.percent | floor2),
          uncovered: (.summary.lines.count - .summary.lines.covered)}
       | select(.uncovered > 0)]
-      | sort_by(-.uncovered, .file) | .[:10]
+      | sort_by(-.uncovered, .file) | .[:10],
+    uncovered_files: [$files[]
+      | (.summary.lines.count - .summary.lines.covered) as $u
+      | select($u > 0)
+      | "\($u) \(.summary.lines.count) \(.filename)"]
   }')
+
+if [ -n "${COVERAGE_FILES_OUT:-}" ]; then
+  jq -r '.uncovered_files[]' <<<"$report" >"$COVERAGE_FILES_OUT"
+fi
+report=$(jq 'del(.uncovered_files)' <<<"$report")
 
 echo "$report"
 

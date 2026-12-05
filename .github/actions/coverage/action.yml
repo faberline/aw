@@ -5,7 +5,8 @@ description: >
   --summary-only --output-path <file>` first and pass that file. On a pull
   request it also reads aw.toml on the base branch, so the baseline cannot go
   down. It writes a report to the job summary and keeps the data as the
-  artifact "coverage".
+  artifact "coverage". On a pull request it also prints the change of the
+  uncovered lines of each file against the base commit.
 
 inputs:
   summary:
@@ -48,7 +49,11 @@ runs:
         GH_TOKEN: ${{ inputs.token }}
         BASE_SHA: ${{ github.event.pull_request.base.sha }}
       run: |
-        value=$("$GITHUB_ACTION_PATH/base-measured.sh" "$GITHUB_REPOSITORY" "$BASE_SHA" || true)
+        files="$RUNNER_TEMP/coverage-base-files.txt"
+        value=$("$GITHUB_ACTION_PATH/base-measured.sh" "$GITHUB_REPOSITORY" "$BASE_SHA" "$files" || true)
+        if [ -f "$files" ]; then
+          echo "COVERAGE_BASE_FILES=$files" >>"$GITHUB_ENV"
+        fi
         if [ -n "$value" ]; then
           echo "COVERAGE_BASE_MEASURED=$value" >>"$GITHUB_ENV"
         else
@@ -63,6 +68,7 @@ runs:
         COVERAGE_ROOT: ${{ github.workspace }}
       run: |
         cp "$SUMMARY" "$RUNNER_TEMP/coverage-summary.json"
+        COVERAGE_FILES_OUT="$RUNNER_TEMP/coverage-files.txt" \
         "$GITHUB_ACTION_PATH/check.sh" "$SUMMARY" "$CONFIG" "${COVERAGE_BASE:-}" \
           | tee "$RUNNER_TEMP/coverage-report.json"
 
@@ -73,6 +79,12 @@ runs:
         if [ -s "$RUNNER_TEMP/coverage-report.json" ]; then
           echo "::notice title=aw-coverage::measured=$(jq -r .measured "$RUNNER_TEMP/coverage-report.json")"
         fi
+
+    - name: Record the per-file coverage and print its change
+      if: always()
+      shell: bash
+      run: |
+        "$GITHUB_ACTION_PATH/files.sh" "$RUNNER_TEMP/coverage-files.txt" "${COVERAGE_BASE_FILES:-}"
 
     - name: Keep the coverage data
       if: always()

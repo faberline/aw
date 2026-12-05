@@ -109,6 +109,23 @@ of a public repository are readable with the job token: the job needs no
 at an `aw` commit with COV6 to get it. Until `main` has run once with it, the
 check is skipped.
 
+### The change per file
+
+A cloud run cannot download the `coverage` artifact, so the action also
+records the files in check run annotations (`files.sh`):
+
+- `aw-coverage-files`: each counted file with an uncovered line, as
+  `<uncovered> <lines> <file>`, in at most 8 parts `part <i>/<n>`. A
+  repository with more data records `not recorded` instead.
+- `aw-coverage-change`: on a pull request, the files whose number of
+  uncovered lines differs from the base commit, the largest rise first, at
+  most 20.
+
+The job log and the job summary have the same table with at most 50 files.
+There is no change when the base commit has no complete `aw-coverage-files`
+data. This is a report only; it fails no check. Read the annotations with
+`gh api repos/<owner/name>/check-runs/<id>/annotations`.
+
 The script is `.github/actions/coverage/check.sh`. It prints the report as
 JSON, so it also runs on a laptop:
 

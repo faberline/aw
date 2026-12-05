@@ -9,7 +9,7 @@ use toml::{Table, Value};
 
 use crate::domain::standards::core_reuse::{CoreRelease, release_version};
 use crate::domain::standards::ports::{CoreSource, RepoFiles};
-use crate::domain::standards::repo::{BuildScript, Dep, Exception, Manifest, Workspace};
+use crate::domain::standards::repo::{BuildScript, Dep, Exception, Manifest, OldPin, Workspace};
 use crate::domain::work::ports::{PortError, PortResult};
 use crate::infrastructure::work::process::run;
 
@@ -48,6 +48,36 @@ impl LocalRepo {
         std::fs::read_to_string(&full)
             .map_err(|e| PortError(format!("could not read {}: {e}", full.display())))
     }
+
+    /// `aw.toml`; an empty table when there is no file.
+    fn config(&self) -> PortResult<Table> {
+        match std::fs::read_to_string(self.dir.join("aw.toml")) {
+            Ok(text) => parse("aw.toml", &text),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(Table::new()),
+            Err(e) => Err(PortError(format!("could not read aw.toml: {e}"))),
+        }
+    }
+}
+
+/// `[standards.core_reuse] intentional_old_pins` of a parsed `aw.toml`. A
+/// field that is missing is empty, so CR0 can name the entry.
+pub fn old_pins(doc: &Table) -> Vec<OldPin> {
+    let entries = doc
+        .get("standards")
+        .and_then(|s| s.get("core_reuse"))
+        .and_then(|c| c.get("intentional_old_pins"))
+        .and_then(Value::as_array);
+    entries
+        .into_iter()
+        .flatten()
+        .map(|e| {
+            let field = |key: &str| e.get(key).and_then(Value::as_str).unwrap_or("").to_string();
+            OldPin {
+                name: field("name"),
+                reason: field("reason"),
+            }
+        })
+        .collect()
 }
 
 fn parse(rel: &str, text: &str) -> PortResult<Table> {
@@ -154,12 +184,7 @@ impl RepoFiles for LocalRepo {
     }
 
     fn exceptions(&self) -> PortResult<Vec<Exception>> {
-        let text = match std::fs::read_to_string(self.dir.join("aw.toml")) {
-            Ok(text) => text,
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(e) => return Err(PortError(format!("could not read aw.toml: {e}"))),
-        };
-        let doc = parse("aw.toml", &text)?;
+        let doc = self.config()?;
         let entries = doc
             .get("standards")
             .and_then(|s| s.get("core_reuse"))
@@ -177,6 +202,10 @@ impl RepoFiles for LocalRepo {
                 }
             })
             .collect())
+    }
+
+    fn old_pins(&self) -> PortResult<Vec<OldPin>> {
+        Ok(old_pins(&self.config()?))
     }
 }
 

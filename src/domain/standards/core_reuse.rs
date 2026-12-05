@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 
-use super::repo::{BuildScript, Dep, Exception, Manifest};
+use super::repo::{BuildScript, Dep, Exception, Manifest, OldPin};
 use crate::domain::run::record::rfc3339;
 
 pub const SCHEMA: &str = "core-reuse-report/1";
@@ -120,6 +120,7 @@ pub struct RepoInput {
     pub manifests: Vec<Manifest>,
     pub build_scripts: Vec<BuildScript>,
     pub exceptions: Vec<Exception>,
+    pub old_pins: Vec<OldPin>,
 }
 
 fn finding(check: &str, path: &str, message: String) -> Finding {
@@ -135,7 +136,8 @@ pub fn check(input: &RepoInput, release: &CoreRelease) -> RepoReport {
     let (valid, mut failing) = exceptions(&input.exceptions);
     let mut excepted = Vec::new();
     let mut warnings = Vec::new();
-    for f in findings(input, release, &mut warnings) {
+    failing.extend(broken_old_pins(&input.old_pins));
+    for f in findings(input, release, &mut warnings, &mut excepted) {
         match valid
             .iter()
             .find(|e| e.check == f.check && e.path.as_deref().unwrap_or(&f.path) == f.path)
@@ -176,7 +178,55 @@ fn exceptions(entries: &[Exception]) -> (Vec<&Exception>, Vec<Finding>) {
     (valid, broken)
 }
 
-fn findings(input: &RepoInput, release: &CoreRelease, warnings: &mut Vec<Finding>) -> Vec<Finding> {
+/// CR0: an entry of `intentional_old_pins` without a name or a reason.
+fn broken_old_pins(entries: &[OldPin]) -> Vec<Finding> {
+    let broken = entries.iter().enumerate().filter(|(_, e)| !e.valid());
+    broken
+        .map(|(i, _)| {
+            let message = format!("intentional_old_pins {} needs a name and a reason", i + 1);
+            finding("CR0", "aw.toml", message)
+        })
+        .collect()
+}
+
+/// The dependencies that CR1 to CR3 count: a `core` dependency with only a
+/// tag, whose name a valid entry of `intentional_old_pins` has, is not counted
+/// (faberline/aw#825). Each one that holds an old tag is listed as excepted.
+fn counted<'a>(
+    deps: &[&'a Dep],
+    entries: &[OldPin],
+    release: &CoreRelease,
+    excepted: &mut Vec<Excepted>,
+) -> Vec<&'a Dep> {
+    let mut out = Vec::new();
+    for d in deps {
+        let tag = d
+            .tag
+            .as_deref()
+            .filter(|_| d.from_core() && !d.branch && !d.rev);
+        let entry = entries.iter().find(|e| e.valid() && e.name == d.name);
+        let (Some(tag), Some(entry)) = (tag, entry) else {
+            out.push(*d);
+            continue;
+        };
+        if tag != release.tag {
+            excepted.push(Excepted {
+                check: "CR3".into(),
+                path: d.manifest.clone(),
+                message: format!("{} pins {tag} on purpose", d.name),
+                reason: entry.reason.clone(),
+            });
+        }
+    }
+    out
+}
+
+fn findings(
+    input: &RepoInput,
+    release: &CoreRelease,
+    warnings: &mut Vec<Finding>,
+    excepted: &mut Vec<Excepted>,
+) -> Vec<Finding> {
     let deps: Vec<&Dep> = input.manifests.iter().flat_map(|m| &m.deps).collect();
     let mut out = Vec::new();
     if input.is_core {
@@ -190,7 +240,8 @@ fn findings(input: &RepoInput, release: &CoreRelease, warnings: &mut Vec<Finding
         }
         return out;
     }
-    let pinned = pins(&deps, &release.crates, &mut out);
+    let counted = counted(&deps, &input.old_pins, release, excepted);
+    let pinned = pins(&counted, &release.crates, &mut out);
     if pinned.len() > 1 {
         let tags: Vec<&str> = pinned.keys().map(String::as_str).collect();
         out.push(finding(
@@ -465,7 +516,59 @@ mod tests {
             manifests,
             build_scripts: vec![],
             exceptions: vec![],
+            old_pins: vec![],
         }
+    }
+
+    #[test]
+    fn an_intentional_old_pin_is_out_of_cr2_and_cr3() {
+        // faberline/aw#825: defer keeps one old tag for an upgrade test.
+        let old = Dep {
+            package: "raft-core".into(),
+            ..core_dep("Cargo.toml", "raft-v1", Some("v1.0.0"))
+        };
+        let deps = vec![core_dep("Cargo.toml", "cli-std", Some("v1.2.0")), old];
+        let with = |name: &str, reason: &str| {
+            let mut i = input(vec![manifest("Cargo.toml", deps.clone())]);
+            i.old_pins = vec![OldPin {
+                name: name.into(),
+                reason: reason.into(),
+            }];
+            check(&i, &release())
+        };
+        let ids = |r: &RepoReport| -> Vec<String> {
+            r.findings.iter().map(|f| f.check.clone()).collect()
+        };
+        let without = check(
+            &input(vec![manifest("Cargo.toml", deps.clone())]),
+            &release(),
+        );
+        assert_eq!(ids(&without), ["CR2", "CR3"]);
+        // The entry names the dependency, not the package.
+        assert_eq!(ids(&with("raft-core", "x")), ["CR2", "CR3"]);
+        let named = with("raft-v1", "upgrade test");
+        assert!(named.ok, "{:?}", named.findings);
+        assert_eq!(named.excepted.len(), 1);
+        assert_eq!(named.excepted[0].message, "raft-v1 pins v1.0.0 on purpose");
+        assert_eq!(named.excepted[0].reason, "upgrade test");
+        assert_eq!(ids(&with("raft-v1", " ")), ["CR0", "CR2", "CR3"]);
+    }
+
+    #[test]
+    fn an_intentional_old_pin_does_not_hide_a_rev() {
+        let both = Dep {
+            rev: true,
+            ..core_dep("Cargo.toml", "raft-v1", Some("v1.2.0"))
+        };
+        let mut i = input(vec![manifest(
+            "Cargo.toml",
+            vec![core_dep("Cargo.toml", "cli-std", Some("v1.2.0")), both],
+        )]);
+        i.old_pins = vec![OldPin {
+            name: "raft-v1".into(),
+            reason: "x".into(),
+        }];
+        assert_eq!(check(&i, &release()).findings[0].check, "CR1");
     }
 
     fn checks(report: &RepoReport) -> Vec<&str> {

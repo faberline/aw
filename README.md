@@ -83,7 +83,7 @@ first line is `Waits for: none` also sets the `Waits for:` line of the issue
 body to `Waits for: none` (it adds no line to a body that has none).
 
 `aw supervise --check --repo <owner/name>` (0.7.80) writes nothing and prints
-one line: `quick ...` (exit 0) or `full reason=<no-board|no-marker|changed|stale|red|unclaimable|unreadable-wait|core-pin>`
+one line: `quick ...` (exit 0) or `full reason=<no-board|no-marker|changed|stale|red|unclaimable|unreadable-wait|core-pin|expedite-blocker|untagged-release>`
 (exit 2); exit 1 is an error. It reads one repository through REST and hashes
 what the supervisor acts on: main and its workflows, the stage and blocked
 counts, the `decision`, `pipeline` and `needs-human` issues, the closed blockers
@@ -116,6 +116,39 @@ no pin never get this reason. When the tags or the manifest cannot be read,
 the check keeps the result that it has without the pin, the line says
 `core_pin=unread core_back=0`, and stderr has one line
 `aw: core pin not read, the check keeps its result: <cause>`.
+Since 0.7.91 the line then has `core_cr3_h=<hours>`: the whole hours to the CR3
+deadline, 7 days after the commit date of the newest `core` release tag, for a
+pin one release back (a negative number is past). It is `0` for a pin two or
+more releases back, `none` for no old pin, and `unread` when the pin or that
+date cannot be read; an unread date changes nothing else. The line ends with
+`expedite_blockers=<issue numbers>` or `expedite_blockers=none`: at most 5 open
+issues of the repository with a stage label and no `expedite` that a
+`Waits for:` line in the body of an open `expedite` issue names, and whose
+`expedite` nobody removed. The check reads the events of those candidates only.
+With one or more, the same hash gives `full reason=expedite-blocker`
+(supervisor rule G94). When the events cannot be read, the check keeps the
+result that it has without them, the line says `expedite_blockers=unread`, and
+stderr has one line
+`aw: expedite blockers not read, the check keeps its result: <cause>`.
+The line then has `core_pin_ignored=<n>`: the old `core` pins that `aw.toml`
+lists in `[standards.core_reuse] intentional_old_pins`
+([core reuse](docs/standards/core-reuse.md)). They are not part of `core_pin=`
+or `core_cr3_h=`. The line ends with `untagged=<tag>`, `untagged=none`,
+`untagged=off` or `untagged=unread`. A tag means that the version in the root
+`Cargo.toml` of the default branch is newer than the newest release tag
+(`vX.Y.Z` or `<name>@X.Y.Z`), that no open issue of the repository names the new
+tag, that no `decision(<name>)` issue of the board repository, open or closed,
+names it, and that the board does not hold it with a line
+`<!-- aw:untagged tag=<tag> issue=#<n> -->` whose issue `<n>` is open. With a
+tag, the same hash gives `full reason=untagged-release` only when the `ci` run
+of the newest commit of the default branch ended with success (supervisor rule
+G97). A repository with no release tag gives `none`. A repository that moves its
+version in a normal pull request sets `[supervise] untagged_release = false` in
+its `aw.toml`; the line then says `untagged=off`. When the version, the tags,
+`aw.toml`, the `decision` issues or the `ci` run cannot be read, the line says
+`untagged=unread`, the check keeps its result, and stderr has one line
+`aw: untagged release not read, the check keeps its result: <cause>`. A core pin
+on a release candidate has no CR3 grace: the line says `core_cr3_h=0`.
 
 Since 0.7.83 a comment with the marker `<!-- aw:sent-back -->`, newer than the
 newest signal, sends an issue back to the stage of its label, as a `desk:`

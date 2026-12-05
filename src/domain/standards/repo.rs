@@ -68,6 +68,23 @@ pub struct BuildScript {
     pub stamps_git_sha: bool,
 }
 
+/// One entry of `[standards.core_reuse] intentional_old_pins` in `aw.toml`: a
+/// `core` dependency that stays on an old tag on purpose, for example for an
+/// upgrade test (faberline/aw#825).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OldPin {
+    /// The dependency name in the manifest, not the `package =` name.
+    pub name: String,
+    pub reason: String,
+}
+
+impl OldPin {
+    /// An entry needs a name and a reason.
+    pub fn valid(&self) -> bool {
+        !self.name.trim().is_empty() && !self.reason.trim().is_empty()
+    }
+}
+
 /// One opt-out from `[[standards.core_reuse.exception]]` in `aw.toml`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Exception {

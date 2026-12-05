@@ -94,6 +94,12 @@ impl IssueFact {
             .collect()
     }
 
+    /// The prerequisites of the `Waits for:` lines of the body only, with no
+    /// comment (supervisor rule G94).
+    pub fn body_waits(&self) -> Vec<Prerequisite> {
+        waits::parse(&strip_parens(&self.body)).prerequisites
+    }
+
     /// What the issue waits for now. The newest comment that names a wait
     /// (`now waits for #A, #B`, `blocked until #A is merged`) replaces the
     /// `Waits for:` line of the body. Text in parentheses names no blocker
@@ -105,7 +111,7 @@ impl IssueFact {
                 return found;
             }
         }
-        waits::parse(&strip_parens(&self.body)).prerequisites
+        self.body_waits()
     }
 }
 
