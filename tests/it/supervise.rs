@@ -31,6 +31,12 @@ struct Source {
     /// The title, the body and the comment bodies of issue 615, when it is
     /// open.
     repin: Option<(&'static str, &'static str, &'static [&'static str])>,
+    /// The commit date of the newest tag of `o/core`.
+    released: &'static str,
+    /// `(number, labels, body)` of more open issues.
+    more: Vec<(u64, &'static [&'static str], &'static str)>,
+    /// The issues that somebody removed `expedite` from.
+    removed: &'static [u64],
 }
 
 impl SuperviseSource for Source {
@@ -55,6 +61,12 @@ impl SuperviseSource for Source {
                 number: 615,
                 title: title.into(),
                 body: body.into(),
+                ..IssueFact::default()
+            }))
+            .chain(self.more.iter().map(|(number, labels, body)| IssueFact {
+                number: *number,
+                labels: labels.iter().map(|l| l.to_string()).collect(),
+                body: (*body).into(),
                 ..IssueFact::default()
             }))
             .collect(),
@@ -106,6 +118,20 @@ impl SuperviseSource for Source {
             return Err("pins failed".into());
         }
         Ok(self.pins.iter().map(|t| t.to_string()).collect())
+    }
+    fn tag_date(&self, repo: &str, _: &str) -> Result<String, ReadError> {
+        assert_eq!(repo, "o/core");
+        if self.fail == Some("date") {
+            return Err("date failed".into());
+        }
+        Ok(self.released.into())
+    }
+    fn was_unlabeled(&self, repo: &str, number: u64, label: &str) -> Result<bool, ReadError> {
+        assert_eq!((repo, label), ("o/r", "expedite"));
+        if self.fail == Some("events") {
+            return Err("events failed".into());
+        }
+        Ok(self.removed.contains(&number))
     }
     fn comments(&self, _: &str, number: u64) -> Result<Vec<CommentFact>, ReadError> {
         if self.fail == Some("comments") {
@@ -297,7 +323,7 @@ fn an_unclaimable_issue_with_the_same_fingerprint_is_a_full_run() {
     assert!(
         stuck
             .to_string()
-            .ends_with(" unclaimable=397 unreadable_wait=none core_pin=none core_back=0"),
+            .ends_with(" unclaimable=397 unreadable_wait=none core_pin=none core_back=0 core_cr3_h=none expedite_blockers=none"),
         "{stuck}"
     );
 }
@@ -316,7 +342,7 @@ fn an_answered_or_a_blocked_issue_is_still_a_quick_exit() {
         assert!(ok.unclaimable.is_empty());
         assert!(
             ok.to_string()
-                .ends_with(" unclaimable=none unreadable_wait=none core_pin=none core_back=0"),
+                .ends_with(" unclaimable=none unreadable_wait=none core_pin=none core_back=0 core_cr3_h=none expedite_blockers=none"),
             "{ok}"
         );
     }
@@ -465,7 +491,7 @@ fn a_stale_cross_repo_wait_with_the_same_fingerprint_is_a_full_run() {
         assert_eq!(c.unreadable_wait, [1]);
         assert!(
             c.to_string()
-                .ends_with(" unclaimable=none unreadable_wait=1 core_pin=none core_back=0"),
+                .ends_with(" unclaimable=none unreadable_wait=1 core_pin=none core_back=0 core_cr3_h=none expedite_blockers=none"),
             "{c}"
         );
     }
@@ -483,7 +509,7 @@ fn an_open_target_or_no_other_repo_target_is_still_a_quick_exit() {
         assert!(c.unreadable_wait.is_empty());
         assert!(
             c.to_string()
-                .ends_with("unreadable_wait=none core_pin=none core_back=0"),
+                .ends_with("unreadable_wait=none core_pin=none core_back=0 core_cr3_h=none expedite_blockers=none"),
             "{c}"
         );
     }
@@ -510,6 +536,7 @@ fn pinned(pin: &'static [&'static str]) -> Source {
     Source {
         pins: pin,
         tags: CORE_TAGS,
+        released: "2026-11-16T11:06:40Z",
         ..Source::default()
     }
 }
@@ -520,7 +547,11 @@ fn a_pin_that_is_the_newest_release_and_no_pin_are_still_a_quick_exit() {
         assert!(c.quick, "{c}");
         assert_eq!(c.reason.word(), "same");
         assert_eq!(c.core_note, None);
-        assert!(c.to_string().ends_with(" core_pin=none core_back=0"), "{c}");
+        assert!(
+            c.to_string()
+                .ends_with(" core_pin=none core_back=0 core_cr3_h=none expedite_blockers=none"),
+            "{c}"
+        );
     }
     // A repository with no pin does not read the tags of core.
     let no_pin = with_pin(Source {
@@ -535,10 +566,12 @@ fn a_pin_that_is_the_newest_release_and_no_pin_are_still_a_quick_exit() {
 fn an_old_core_pin_with_the_same_fingerprint_is_a_full_run() {
     // The desk patrol of 2026-12-04: keep pinned v0.5.5 for 38 hours after
     // core v0.6.1, and no supervisor opened the issue.
-    for (pin, word, back) in [
-        (&["v0.6.0"][..], "v0.6.0..v0.6.1", 1),
-        (&["v0.5.5"][..], "v0.5.5..v0.6.1", 2),
-        (&["v0.6.1", "v0.5.4"][..], "v0.5.4..v0.6.1", 3),
+    // NOW is 2026-11-18T11:06:40Z: a release of 2 days ago leaves 120 hours
+    // of grace to a pin one release back, and none to an older pin.
+    for (pin, word, back, hours) in [
+        (&["v0.6.0"][..], "v0.6.0..v0.6.1", 1, 120),
+        (&["v0.5.5"][..], "v0.5.5..v0.6.1", 2, 0),
+        (&["v0.6.1", "v0.5.4"][..], "v0.5.4..v0.6.1", 3, 0),
     ] {
         let c = with_pin(pinned(pin));
         assert!(!c.quick, "{c}");
@@ -547,8 +580,9 @@ fn an_old_core_pin_with_the_same_fingerprint_is_a_full_run() {
         assert_eq!(c.core_pin.back(), back);
         assert!(c.to_string().starts_with("full reason=core-pin fp="), "{c}");
         assert!(
-            c.to_string()
-                .ends_with(&format!(" core_pin={word} core_back={back}")),
+            c.to_string().ends_with(&format!(
+                " core_pin={word} core_back={back} core_cr3_h={hours} expedite_blockers=none"
+            )),
             "{c}"
         );
     }
@@ -574,8 +608,9 @@ fn an_open_issue_that_names_the_newest_release_stops_the_reason() {
         assert_eq!(c.reason.word(), "same");
         // The line still gives the fact.
         assert!(
-            c.to_string()
-                .ends_with(" core_pin=v0.5.5..v0.6.1 core_back=2"),
+            c.to_string().ends_with(
+                " core_pin=v0.5.5..v0.6.1 core_back=2 core_cr3_h=0 expedite_blockers=none"
+            ),
             "{c}"
         );
     }
@@ -606,7 +641,8 @@ fn a_core_pin_that_cannot_be_read_keeps_the_result() {
         assert_eq!(c.reason.word(), "same");
         assert_eq!(c.core_note, Some(format!("{part} failed")));
         assert!(
-            c.to_string().ends_with(" core_pin=unread core_back=0"),
+            c.to_string()
+                .ends_with(" core_pin=unread core_back=0 core_cr3_h=unread expedite_blockers=none"),
             "{c}"
         );
     }
@@ -618,6 +654,138 @@ fn a_core_pin_that_cannot_be_read_keeps_the_result() {
     });
     assert_eq!(red.reason.word(), "red");
     assert_eq!(red.core_note.as_deref(), Some("tags failed"));
+}
+
+#[test]
+fn a_release_date_that_cannot_be_read_changes_only_the_hours() {
+    let c = with_pin(Source {
+        fail: Some("date"),
+        ..pinned(&["v0.6.0"])
+    });
+    assert_eq!(c.reason.word(), "core-pin");
+    assert!(
+        c.to_string().ends_with(
+            " core_pin=v0.6.0..v0.6.1 core_back=1 core_cr3_h=unread expedite_blockers=none"
+        ),
+        "{c}"
+    );
+    // A pin two releases back has no grace, so no date is read.
+    let c = with_pin(Source {
+        fail: Some("date"),
+        ..pinned(&["v0.5.5"])
+    });
+    assert_eq!(c.core_cr3.word(), "0");
+}
+
+/// An open `expedite` issue that waits for #533.
+const WAITING: (u64, &[&str], &str) = (
+    538,
+    &["expedite", "blocked", "stage:spec"],
+    "Waits for: #533",
+);
+
+fn blocked_expedite(removed: &'static [u64]) -> Source {
+    Source {
+        more: vec![WAITING, (533, &["stage:spec", "p1"], "")],
+        removed,
+        ..Source::default()
+    }
+}
+
+#[test]
+fn an_expedite_blocker_with_the_same_fingerprint_is_a_full_run() {
+    // faberline/aw#824: faberline/lumen#533 had no `expedite` after a full
+    // run, and the quick exits did not look.
+    let c = with_pin(blocked_expedite(&[]));
+    assert!(!c.quick, "{c}");
+    assert_eq!(c.reason.word(), "expedite-blocker");
+    assert_eq!(c.expedite_blockers, [533]);
+    assert!(
+        c.to_string()
+            .starts_with("full reason=expedite-blocker fp="),
+        "{c}"
+    );
+    assert!(c.to_string().ends_with(" expedite_blockers=533"), "{c}");
+}
+
+#[test]
+fn an_expedite_label_that_somebody_removed_is_not_asked_for_again() {
+    let c = with_pin(blocked_expedite(&[533]));
+    assert!(c.quick, "{c}");
+    assert!(c.expedite_blockers.is_empty());
+    assert!(c.to_string().ends_with(" expedite_blockers=none"), "{c}");
+}
+
+#[test]
+fn the_check_gives_at_most_five_expedite_blockers() {
+    let mut more: Vec<(u64, &[&str], &str)> = vec![(
+        10,
+        &["expedite"],
+        "Waits for: #27, #26, #25, #24, #23, #22, #21",
+    )];
+    more.extend((21..=27).map(|n| (n, &["stage:tdd"][..], "")));
+    // A removed label does not use one of the five places.
+    let c = with_pin(Source {
+        more,
+        removed: &[22],
+        ..Source::default()
+    });
+    assert_eq!(c.expedite_blockers, [21, 23, 24, 25, 26]);
+    assert!(
+        c.to_string().ends_with(" expedite_blockers=21,23,24,25,26"),
+        "{c}"
+    );
+}
+
+#[test]
+fn events_that_cannot_be_read_are_an_error() {
+    let err = run(&Source {
+        fail: Some("events"),
+        ..blocked_expedite(&[])
+    })
+    .unwrap_err();
+    assert_eq!(err, "events failed");
+    // With no candidate, no event is read.
+    assert!(
+        run(&Source {
+            fail: Some("events"),
+            ..Source::default()
+        })
+        .is_ok()
+    );
+}
+
+#[test]
+fn gh_reads_the_date_of_a_tag_and_the_removed_labels() {
+    let mut m = HashMap::new();
+    m.insert(
+        "repos/o/core/commits/v0.6.1".to_string(),
+        r#"{"commit":{"committer":{"date":"2026-11-30T11:24:00Z"}}}"#.to_string(),
+    );
+    m.insert(
+        "repos/o/core/commits/v0.0.0".to_string(),
+        r#"{"commit":{}}"#.to_string(),
+    );
+    m.insert(
+        "repos/o/r/issues/1/events".to_string(),
+        r#"[{"event":"labeled","label":{"name":"expedite"}},{"event":"unlabeled","label":{"name":"p1"}}]"#
+            .to_string(),
+    );
+    m.insert(
+        "repos/o/r/issues/2/events".to_string(),
+        r#"[{"event":"closed"},{"event":"unlabeled","label":{"name":"expedite"}}]"#.to_string(),
+    );
+    let desk = GhDesk::with_api(Paths(m));
+    assert_eq!(
+        desk.tag_date("o/core", "v0.6.1").unwrap(),
+        "2026-11-30T11:24:00Z"
+    );
+    let err = desk.tag_date("o/core", "v0.0.0").unwrap_err();
+    assert!(err.ends_with("no committer date"), "{err}");
+    assert!(desk.tag_date("o/core", "v9.9.9").is_err());
+    assert!(!desk.was_unlabeled("o/r", 1, "expedite").unwrap());
+    assert!(desk.was_unlabeled("o/r", 2, "expedite").unwrap());
+    assert!(desk.was_unlabeled("o/r", 3, "expedite").is_err());
 }
 
 #[test]
@@ -792,7 +960,7 @@ fn the_binary_gives_the_reason_core_pin_and_a_note_for_an_unread_pin() {
     assert!(line.starts_with("full reason=core-pin fp="), "{line}");
     assert!(
         line.trim_end()
-            .ends_with(" core_pin=v0.5.5..v0.6.1 core_back=2"),
+            .ends_with(" core_pin=v0.5.5..v0.6.1 core_back=2 core_cr3_h=0 expedite_blockers=none"),
         "{line}"
     );
     assert_eq!(line.lines().count(), 1);
@@ -803,7 +971,8 @@ fn the_binary_gives_the_reason_core_pin_and_a_note_for_an_unread_pin() {
     assert_eq!(code, 0, "{line}");
     assert!(line.starts_with("quick reason=same fp="), "{line}");
     assert!(
-        line.trim_end().ends_with(" core_pin=unread core_back=0"),
+        line.trim_end()
+            .ends_with(" core_pin=unread core_back=0 core_cr3_h=unread expedite_blockers=none"),
         "{line}"
     );
     assert!(

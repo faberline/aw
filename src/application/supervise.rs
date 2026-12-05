@@ -5,10 +5,12 @@ use std::fmt;
 
 use crate::domain::desk::facts::RepoFacts;
 use crate::domain::desk::ports::ReadError;
-use crate::domain::supervise::core_pin::{CorePin, core_pin, covers, is_repin_issue, names_tag};
+use crate::domain::supervise::core_pin::{
+    CorePin, Cr3, core_pin, covers, cr3_hours_left, is_repin_issue, names_tag,
+};
 use crate::domain::supervise::{
-    Reason, SuperviseSource, decide_all, may_be_unclaimable, names_other_repo_wait, snapshot,
-    unclaimable, unreadable_wait,
+    Reason, SuperviseSource, Waiting, decide_all, expedite, may_be_unclaimable,
+    names_other_repo_wait, snapshot, unclaimable, unreadable_wait,
 };
 
 /// The answer of the check.
@@ -32,6 +34,20 @@ pub struct Check {
     /// Why the core pin could not be read, when `core_pin` is `Unread`. The
     /// check keeps the result that it has without the pin.
     pub core_note: Option<String>,
+    /// The hours left to the CR3 deadline of the pin (G49).
+    pub core_cr3: Cr3,
+    /// The blockers of `expedite` issues that need the label, at most
+    /// `expedite::LIMIT` (G94).
+    pub expedite_blockers: Vec<u64>,
+}
+
+/// Issue numbers as the value of a field of the line: `7,9` or `none`.
+fn numbers(list: &[u64]) -> String {
+    if list.is_empty() {
+        return "none".to_string();
+    }
+    let words: Vec<String> = list.iter().map(u64::to_string).collect();
+    words.join(",")
 }
 
 impl fmt::Display for Check {
@@ -39,28 +55,20 @@ impl fmt::Display for Check {
         let age = self
             .full_age_min
             .map_or("none".to_string(), |m| m.to_string());
-        let unclaimable = if self.unclaimable.is_empty() {
-            "none".to_string()
-        } else {
-            let numbers: Vec<String> = self.unclaimable.iter().map(u64::to_string).collect();
-            numbers.join(",")
-        };
-        let unreadable = if self.unreadable_wait.is_empty() {
-            "none".to_string()
-        } else {
-            let numbers: Vec<String> = self.unreadable_wait.iter().map(u64::to_string).collect();
-            numbers.join(",")
-        };
         write!(
             f,
-            "{} reason={} fp={} last_fp={} full_age_min={age} {} unclaimable={unclaimable} unreadable_wait={unreadable} core_pin={} core_back={}",
+            "{} reason={} fp={} last_fp={} full_age_min={age} {} unclaimable={} unreadable_wait={} core_pin={} core_back={} core_cr3_h={} expedite_blockers={}",
             if self.quick { "quick" } else { "full" },
             self.reason.word(),
             self.fp,
             self.last_fp.as_deref().unwrap_or("none"),
             self.summary,
+            numbers(&self.unclaimable),
+            numbers(&self.unreadable_wait),
             self.core_pin.word(),
-            self.core_pin.back()
+            self.core_pin.back(),
+            self.core_cr3.word(),
+            numbers(&self.expedite_blockers)
         )
     }
 }
@@ -110,6 +118,41 @@ fn core_issue_is_open(
     Ok(false)
 }
 
+/// The CR3 hours of the pin. Only a pin one release back needs the date of
+/// the newest release; a date that cannot be read changes nothing else.
+fn read_cr3(source: &dyn SuperviseSource, repo: &str, pin: &CorePin, now: i64) -> Cr3 {
+    match pin {
+        CorePin::Current => Cr3::None,
+        CorePin::Unread => Cr3::Unread,
+        CorePin::Behind {
+            newest, back: 1, ..
+        } => core_of(repo)
+            .and_then(|core| source.tag_date(&core, newest).ok())
+            .and_then(|date| cr3_hours_left(&date, now))
+            .map_or(Cr3::Unread, Cr3::Hours),
+        CorePin::Behind { .. } => Cr3::Hours(0),
+    }
+}
+
+/// The candidates of G94 whose `expedite` nobody removed, at most
+/// `expedite::LIMIT`.
+fn read_expedite_blockers(
+    source: &dyn SuperviseSource,
+    repo: &str,
+    facts: &RepoFacts,
+) -> Result<Vec<u64>, ReadError> {
+    let mut found = Vec::new();
+    for number in expedite::candidates(facts) {
+        if found.len() == expedite::LIMIT {
+            break;
+        }
+        if !source.was_unlabeled(repo, number, expedite::LABEL)? {
+            found.push(number);
+        }
+    }
+    Ok(found)
+}
+
 /// Read `repo` and its board in `board_repo` at the Unix time `now`.
 pub fn check(
     source: &dyn SuperviseSource,
@@ -149,15 +192,16 @@ pub fn check(
         Some(newest) => !core_issue_is_open(source, repo, &facts, newest)?,
         None => false,
     };
-    let (quick, reason, full_age_min) = decide_all(
-        &snap.fp,
-        board.as_deref(),
-        now,
-        snap.red,
-        !stuck.is_empty(),
-        !unreadable.is_empty(),
-        needs_issue,
-    );
+    let core_cr3 = read_cr3(source, repo, &pin, now);
+    let expedite_blockers = read_expedite_blockers(source, repo, &facts)?;
+    let waiting = Waiting {
+        red: snap.red,
+        unclaimable: !stuck.is_empty(),
+        unreadable_wait: !unreadable.is_empty(),
+        core_pin: needs_issue,
+        expedite_blocker: !expedite_blockers.is_empty(),
+    };
+    let (quick, reason, full_age_min) = decide_all(&snap.fp, board.as_deref(), now, waiting);
     let last_fp = board
         .as_deref()
         .and_then(crate::domain::supervise::Marker::parse)
@@ -173,5 +217,7 @@ pub fn check(
         unreadable_wait: unreadable,
         core_pin: pin,
         core_note,
+        core_cr3,
+        expedite_blockers,
     })
 }

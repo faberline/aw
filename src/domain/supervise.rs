@@ -10,6 +10,7 @@
 //! the one-hour hold), so it is never a quick exit (faberline/aw#793).
 
 pub mod core_pin;
+pub mod expedite;
 
 use sha2::{Digest, Sha256};
 
@@ -47,6 +48,10 @@ pub trait SuperviseSource {
     /// The tags that the root `Cargo.toml` of `repo` pins for a dependency
     /// from the repository `core` (`owner/name`). Empty when there is none.
     fn core_pins(&self, repo: &str, core: &str) -> Result<Vec<String>, ReadError>;
+    /// The committer date of the commit that `tag` of `repo` names.
+    fn tag_date(&self, repo: &str, tag: &str) -> Result<String, ReadError>;
+    /// Did somebody remove `label` from the issue at some time?
+    fn was_unlabeled(&self, repo: &str, number: u64, label: &str) -> Result<bool, ReadError>;
 }
 
 /// The issue may wait for a target that its stage run cannot read
@@ -264,6 +269,9 @@ pub enum Reason {
     /// that is not the newest one, and no open issue names the newest one
     /// (G49).
     CorePin,
+    /// The fingerprint is the same, but an open `expedite` issue waits for an
+    /// issue that has no `expedite` (G94).
+    ExpediteBlocker,
     NoBoard,
     NoMarker,
     Changed,
@@ -278,11 +286,43 @@ impl Reason {
             Reason::Unclaimable => "unclaimable",
             Reason::UnreadableWait => "unreadable-wait",
             Reason::CorePin => "core-pin",
+            Reason::ExpediteBlocker => "expedite-blocker",
             Reason::NoBoard => "no-board",
             Reason::NoMarker => "no-marker",
             Reason::Changed => "changed",
             Reason::Stale => "stale",
         }
+    }
+}
+
+/// The work that the fingerprint cannot show: each one that is true keeps a
+/// run with the same fingerprint full.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Waiting {
+    /// A workflow of `main` is red.
+    pub red: bool,
+    /// No run can claim an issue (faberline/aw#801).
+    pub unclaimable: bool,
+    /// An issue is in the state `unreadable_wait` (faberline/aw#804).
+    pub unreadable_wait: bool,
+    /// A core pin has no issue for the newest release (G49).
+    pub core_pin: bool,
+    /// The blocker of an `expedite` issue has no `expedite` (G94).
+    pub expedite_blocker: bool,
+}
+
+impl Waiting {
+    /// The reason of the first thing that is true, in the order of the fields.
+    fn reason(self) -> Option<Reason> {
+        [
+            (self.red, Reason::Red),
+            (self.unclaimable, Reason::Unclaimable),
+            (self.unreadable_wait, Reason::UnreadableWait),
+            (self.core_pin, Reason::CorePin),
+            (self.expedite_blocker, Reason::ExpediteBlocker),
+        ]
+        .into_iter()
+        .find_map(|(on, reason)| on.then_some(reason))
     }
 }
 
@@ -299,23 +339,21 @@ pub fn decide(
     red: bool,
     unclaimable: bool,
 ) -> (bool, Reason, Option<i64>) {
-    decide_all(fp, board, now, red, unclaimable, false, false)
+    let waiting = Waiting {
+        red,
+        unclaimable,
+        ..Waiting::default()
+    };
+    decide_all(fp, board, now, waiting)
 }
 
-/// `decide`, and an issue in the state `unreadable_wait` (faberline/aw#804)
-/// is never a quick exit too: `Reason::UnreadableWait` takes the place of
-/// `Reason::Same` when `main` is not red and no issue is unclaimable.
-/// A core pin with no issue for the newest release (`core_pin`, G49) is the
-/// last of these: `Reason::CorePin` takes the place of `Reason::Same` when
-/// none of the others is true.
+/// `decide` with every kind of waiting work. With the same fingerprint and a
+/// fresh full run, the first true field of `Waiting` gives the reason.
 pub fn decide_all(
     fp: &str,
     board: Option<&str>,
     now: i64,
-    red: bool,
-    unclaimable: bool,
-    unreadable_wait: bool,
-    core_pin: bool,
+    waiting: Waiting,
 ) -> (bool, Reason, Option<i64>) {
     let Some(body) = board else {
         return (false, Reason::NoBoard, None);
@@ -328,19 +366,10 @@ pub fn decide_all(
         return (false, Reason::Changed, age);
     }
     match age {
-        Some(minutes) if (0..BACKSTOP_HOURS * 60).contains(&minutes) => {
-            if red {
-                (false, Reason::Red, age)
-            } else if unclaimable {
-                (false, Reason::Unclaimable, age)
-            } else if unreadable_wait {
-                (false, Reason::UnreadableWait, age)
-            } else if core_pin {
-                (false, Reason::CorePin, age)
-            } else {
-                (true, Reason::Same, age)
-            }
-        }
+        Some(minutes) if (0..BACKSTOP_HOURS * 60).contains(&minutes) => match waiting.reason() {
+            Some(reason) => (false, reason, age),
+            None => (true, Reason::Same, age),
+        },
         _ => (false, Reason::Stale, age),
     }
 }
@@ -603,6 +632,16 @@ mod tests {
         );
     }
 
+    fn waiting(red: bool, unclaimable: bool, unreadable_wait: bool, core_pin: bool) -> Waiting {
+        Waiting {
+            red,
+            unclaimable,
+            unreadable_wait,
+            core_pin,
+            expedite_blocker: false,
+        }
+    }
+
     #[test]
     fn an_unreadable_wait_is_never_a_quick_exit() {
         let t0 = epoch("2026-11-22T12:00:00Z").unwrap();
@@ -611,18 +650,16 @@ mod tests {
             full: "2026-11-22T12:00:00Z".into(),
         }
         .render();
+        let with = |w| decide_all("aa", Some(&b), t0 + 3600, w);
         assert_eq!(
-            decide_all("aa", Some(&b), t0 + 3600, false, false, true, false),
+            with(waiting(false, false, true, false)),
             (false, Reason::UnreadableWait, Some(60))
         );
         assert_eq!(
-            decide_all("aa", Some(&b), t0 + 3600, false, true, true, false).1,
+            with(waiting(false, true, true, false)).1,
             Reason::Unclaimable
         );
-        assert_eq!(
-            decide_all("aa", Some(&b), t0 + 3600, true, false, true, false).1,
-            Reason::Red
-        );
+        assert_eq!(with(waiting(true, false, true, false)).1, Reason::Red);
         assert_eq!(Reason::UnreadableWait.word(), "unreadable-wait");
     }
 
@@ -634,10 +671,12 @@ mod tests {
             full: "2026-11-22T12:00:00Z".into(),
         }
         .render();
-        let with =
-            |fp, red, stuck, wait| decide_all(fp, Some(&b), t0 + 3600, red, stuck, wait, true).1;
+        let with = |fp, red, stuck, wait| {
+            decide_all(fp, Some(&b), t0 + 3600, waiting(red, stuck, wait, true)).1
+        };
+        let pin = waiting(false, false, false, true);
         assert_eq!(
-            decide_all("aa", Some(&b), t0 + 3600, false, false, false, true),
+            decide_all("aa", Some(&b), t0 + 3600, pin),
             (false, Reason::CorePin, Some(60))
         );
         assert_eq!(Reason::CorePin.word(), "core-pin");
@@ -647,12 +686,41 @@ mod tests {
         assert_eq!(with("aa", false, false, true), Reason::UnreadableWait);
         assert_eq!(with("bb", false, false, false), Reason::Changed);
         assert_eq!(
-            decide_all("aa", Some(&b), t0 + 7 * 3600, false, false, false, true).1,
+            decide_all("aa", Some(&b), t0 + 7 * 3600, pin).1,
             Reason::Stale
         );
+        assert_eq!(decide_all("aa", None, t0, pin).1, Reason::NoBoard);
+    }
+
+    #[test]
+    fn an_expedite_blocker_is_never_a_quick_exit() {
+        let t0 = epoch("2026-11-22T12:00:00Z").unwrap();
+        let b = Marker {
+            fp: "aa".into(),
+            full: "2026-11-22T12:00:00Z".into(),
+        }
+        .render();
+        let only = Waiting {
+            expedite_blocker: true,
+            ..Waiting::default()
+        };
         assert_eq!(
-            decide_all("aa", None, t0, false, false, false, true).1,
-            Reason::NoBoard
+            decide_all("aa", Some(&b), t0 + 3600, only),
+            (false, Reason::ExpediteBlocker, Some(60))
+        );
+        assert_eq!(Reason::ExpediteBlocker.word(), "expedite-blocker");
+        // The core pin keeps its place before it.
+        let both = Waiting {
+            core_pin: true,
+            ..only
+        };
+        assert_eq!(
+            decide_all("aa", Some(&b), t0 + 3600, both).1,
+            Reason::CorePin
+        );
+        assert_eq!(
+            decide_all("bb", Some(&b), t0 + 3600, only).1,
+            Reason::Changed
         );
     }
 

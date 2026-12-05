@@ -50,6 +50,21 @@ impl<A: Api> SuperviseSource for GhDesk<A> {
             .collect())
     }
 
+    fn tag_date(&self, repo: &str, tag: &str) -> Result<String, ReadError> {
+        let path = format!("repos/{repo}/commits/{tag}");
+        self.json(&path)?["commit"]["committer"]["date"]
+            .as_str()
+            .map(str::to_string)
+            .ok_or_else(|| format!("gh api {path}: no committer date"))
+    }
+
+    fn was_unlabeled(&self, repo: &str, number: u64, label: &str) -> Result<bool, ReadError> {
+        let rows = self.list(&format!("repos/{repo}/issues/{number}/events"))?;
+        Ok(rows.iter().any(|e| {
+            e["event"].as_str() == Some("unlabeled") && e["label"]["name"].as_str() == Some(label)
+        }))
+    }
+
     fn core_pins(&self, repo: &str, core: &str) -> Result<Vec<String>, ReadError> {
         let path = format!("repos/{repo}/contents/Cargo.toml");
         let file = match self.json(&path) {

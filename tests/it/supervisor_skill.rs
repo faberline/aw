@@ -65,7 +65,7 @@ fn each_rule_number_is_defined_once() {
         assert_eq!(at.len(), 1, "G{n} is defined in {at:?}");
     }
     let all: Vec<u32> = found.keys().copied().collect();
-    assert_eq!(all, (1..=95).collect::<Vec<u32>>());
+    assert_eq!(all, (1..=96).collect::<Vec<u32>>());
 }
 
 #[test]
@@ -94,6 +94,35 @@ fn the_core_pin_reason_has_a_pass_step_and_a_rule() {
     assert!(main.contains("#### A cancelled check on the newest head"));
     let prompt = read("ROUTINE-PROMPT.md");
     assert!(prompt.contains("Under G94 of the skill only:"));
-    assert!(prompt.contains("G93 or G94 above)"));
+    assert!(prompt.contains("G93, G94 or G96 above)"));
     assert!(prompt.contains("with the conclusion `cancelled` on its newest head"));
+}
+
+#[test]
+fn the_rules_of_issue_824_have_a_step_a_field_and_a_prompt_sentence() {
+    let main = read("SKILL.md");
+    let quick = &main[..main.find("## Write authorization").unwrap()];
+    assert!(quick.contains("`full reason=expedite-blocker` means"));
+    assert!(quick.contains("expedite_blockers=<issue numbers>"));
+    assert!(quick.contains("core_cr3_h=<hours>"));
+    let steps = &main
+        [main.find("### 4. Find problems").unwrap()..main.find("### 5. Find root causes").unwrap()];
+    assert!(steps.contains("`expedite_blockers=` value that is not `none`"));
+    assert!(steps.contains("(G96, below)"));
+    assert!(main.contains("less than 72 hours away, or it is past"));
+    assert!(main.contains("the queue is also empty for this rule"));
+    assert!(main.contains("### A required check that fails again after `ready` (G96)"));
+    let prompt = read("ROUTINE-PROMPT.md");
+    assert!(prompt.contains("add the label `expedite` to the open re-pin issue"));
+    assert!(prompt.contains("or when each open issue with a stage label is `blocked`"));
+    assert!(prompt.contains("Under G96 of the skill only:"));
+    let worker = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("plugins/faberline/skills/aw-worker/SKILL.md"),
+    )
+    .unwrap();
+    assert!(
+        worker
+            .contains("Do not report `ready` while a required check of your pull request is red.")
+    );
 }

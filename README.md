@@ -83,7 +83,7 @@ first line is `Waits for: none` also sets the `Waits for:` line of the issue
 body to `Waits for: none` (it adds no line to a body that has none).
 
 `aw supervise --check --repo <owner/name>` (0.7.80) writes nothing and prints
-one line: `quick ...` (exit 0) or `full reason=<no-board|no-marker|changed|stale|red|unclaimable|unreadable-wait|core-pin>`
+one line: `quick ...` (exit 0) or `full reason=<no-board|no-marker|changed|stale|red|unclaimable|unreadable-wait|core-pin|expedite-blocker>`
 (exit 2); exit 1 is an error. It reads one repository through REST and hashes
 what the supervisor acts on: main and its workflows, the stage and blocked
 counts, the `decision`, `pipeline` and `needs-human` issues, the closed blockers
@@ -116,6 +116,17 @@ no pin never get this reason. When the tags or the manifest cannot be read,
 the check keeps the result that it has without the pin, the line says
 `core_pin=unread core_back=0`, and stderr has one line
 `aw: core pin not read, the check keeps its result: <cause>`.
+Since 0.7.91 the line then has `core_cr3_h=<hours>`: the whole hours to the CR3
+deadline, 7 days after the commit date of the newest `core` release tag, for a
+pin one release back (a negative number is past). It is `0` for a pin two or
+more releases back, `none` for no old pin, and `unread` when the pin or that
+date cannot be read; an unread date changes nothing else. The line ends with
+`expedite_blockers=<issue numbers>` or `expedite_blockers=none`: at most 5 open
+issues of the repository with a stage label and no `expedite` that a
+`Waits for:` line in the body of an open `expedite` issue names, and whose
+`expedite` nobody removed. The check reads the events of those candidates only,
+and an events read that fails is an error. With one or more, the same hash gives
+`full reason=expedite-blocker` (supervisor rule G94).
 
 Since 0.7.83 a comment with the marker `<!-- aw:sent-back -->`, newer than the
 newest signal, sends an issue back to the stage of its label, as a `desk:`

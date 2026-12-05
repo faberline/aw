@@ -459,6 +459,9 @@ enum DeskCommand {
 /// It prints one line: `quick` (exit 0) when the fingerprint of the repository
 /// is the one in the status board and the last full run is under 6 hours old,
 /// else `full` (exit 2) with the reason. An error is exit 1: run in full.
+/// The line also gives the hours to the CR3 deadline of the `core` pin
+/// (`core_cr3_h=`) and the blockers of `expedite` issues that need the label
+/// (`expedite_blockers=`).
 #[derive(Args, Clone, Debug, Default)]
 pub struct SuperviseTarget {
     /// Required: the only mode today.
