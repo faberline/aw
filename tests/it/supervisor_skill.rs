@@ -65,7 +65,7 @@ fn each_rule_number_is_defined_once() {
         assert_eq!(at.len(), 1, "G{n} is defined in {at:?}");
     }
     let all: Vec<u32> = found.keys().copied().collect();
-    assert_eq!(all, (1..=99).collect::<Vec<u32>>());
+    assert_eq!(all, (1..=100).collect::<Vec<u32>>());
 }
 
 #[test]
@@ -94,7 +94,7 @@ fn the_core_pin_reason_has_a_pass_step_and_a_rule() {
     assert!(main.contains("#### A cancelled check on the newest head"));
     let prompt = read("ROUTINE-PROMPT.md");
     assert!(prompt.contains("Under G94 of the skill only:"));
-    assert!(prompt.contains("G93, G94, G96, G98 or G99 above)"));
+    assert!(prompt.contains("G93, G94, G96, G98, G99 or G100 above)"));
     assert!(prompt.contains("with the conclusion `cancelled` on its newest head"));
 }
 
@@ -157,11 +157,43 @@ fn the_rule_for_a_new_worker_issue_has_a_step_a_field_and_a_prompt_sentence() {
     assert!(steps.contains("(G99, below)"));
     assert!(main.contains("### A new issue that a worker run opened with no stage label (G99)"));
     assert!(main.contains("Another exception: G99 (below)"));
-    assert!(main.contains("G98 and G99 are the only other label changes"));
+    assert!(main.contains("G98, G99 and G100 are the only other label changes"));
     assert!(main.contains("Label at most 10 issues in one pass under this rule."));
     assert!(main.contains("<!-- aw:unlabelled held=<n>,<n> -->"));
     assert!(main.contains("A younger issue that a worker run opened does not wait for this age"));
     let prompt = read("ROUTINE-PROMPT.md");
     assert!(prompt.contains("Under G99 of the skill only:"));
-    assert!(prompt.contains("G96, G98 or G99 above)"));
+    assert!(prompt.contains("G96, G98, G99 or G100 above)"));
+}
+
+#[test]
+fn the_rule_for_a_false_worker_criterion_has_a_step_and_a_prompt_sentence() {
+    // faberline/aw#834.
+    let main = read("SKILL.md");
+    let steps = &main
+        [main.find("### 4. Find problems").unwrap()..main.find("### 5. Find root causes").unwrap()];
+    assert!(steps.contains("(G100, below)"));
+    let start = main
+        .find("### A false criterion that a worker run wrote on a tracking or gap issue (G100)")
+        .expect("the G100 rule");
+    let rule = &main[start..];
+    let rule = &rule[..rule[4..].find("\n### ").unwrap() + 4];
+    for text in [
+        "with the file and the line on the default branch",
+        "removes, skips or weakens no test, threshold, coverage line or timeout",
+        "no payment, no tag and no change of product direction",
+        "Old criterion (kept as a record)",
+        "Post one comment that starts with `desk:`",
+        "Remove the label `blocked`.",
+        "Set the `Waits for:` line",
+        "Restate at most 3 issues in one pass.",
+        "In every other case the item goes to the desk",
+    ] {
+        assert!(rule.contains(text), "G100 does not say: {text}");
+    }
+    assert!(main.contains("Another exception: G100 (below)"));
+    assert!(read("special-desk-decisions.md").contains("see G100 in `SKILL.md`"));
+    let prompt = read("ROUTINE-PROMPT.md");
+    assert!(prompt.contains("Under G100 of the skill only:"));
+    assert!(prompt.contains("G98, G99 or G100 above)"));
 }
