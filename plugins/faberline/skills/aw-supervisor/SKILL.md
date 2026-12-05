@@ -104,6 +104,8 @@ Another exception: G87 (below) lets you add `blocked` again to an issue that no 
 The routine prompt must list the G87 label write; without it, that part of G87 does not run, and the label change goes to the desk.
 G74 (an answered decision) adds no write: it stops one.
 G88 (an acceptance conflict that a split wrote) adds no write: it sets the type of a decision.
+Another exception: G100 (below) lets you restate a false criterion that a worker run wrote on a tracking or gap issue: edit that sentence in the body, post one `desk:` comment, remove `blocked` and set the `Waits for:` line.
+The routine prompt must list the G100 writes; without them, G100 does not run, and the item goes to the desk.
 Another exception: G91 (below) lets you add `expedite` to an open issue that tracks a test that fails on a red `main`: a `bug` issue at once, a flake issue only at the second failure of that test on `main` in 24 hours.
 The routine prompt must list the G91 label write; without it, that part of G91 does not run, and the label change goes to the desk.
 G89 (an unreadable wait) adds no write: it opens or updates one `pipeline(<repo>)` issue.
@@ -241,6 +243,7 @@ Look only at these:
 - as. In a full run, and in each run whose check line has an `untagged=` value that is not `none`: a version on the default branch that is newer than the newest tag and that nothing names (G97, below).
 - at. In a full run: fixes merged after the newest tag that an `expedite` or `p1` issue of another repository waits for (G98, below).
 - au. In a full run, and in each run whose check line has an `unlabelled_new=` value that is not `none`: open issues with no `stage:*` label that a worker run opened less than 24 hours ago (G99, below).
+- av. Spec `blocked` signals that prove a false premise in a criterion that a worker run wrote on a tracking or gap issue (G100, below).
 
 ### 5. Find root causes before you act
 
@@ -356,6 +359,7 @@ It has this format:
   An item that names a branch for the tdd work of an issue must have the pull request lines of G84 in its `執行清單`.
   A label change that G85 allows gets no `decision` issue: you execute it (G85).
   A conflict between acceptance criteria that a split wrote on a child issue is `中控可決定` and gets no `needs-human`, when the four checks of G88 pass. You do not execute it: the desk decides (G88).
+  A false criterion that a worker run wrote on a tracking or gap issue gets no `decision` issue when the checks of G100 pass: you restate it.
 - The repository and links to each issue or pull request.
 - What is blocked, since when, and what else it blocks.
 - The facts the owner needs.
@@ -832,7 +836,8 @@ A spec signal that proposes a split goes to G17; its case 1 (a `Decision:` line)
 Make one item for one signal, not two.
 
 Do not answer the question on the issue yourself and do not change the labels.
-The exceptions are G21 and G54 (below).
+The exceptions are G21, G54 and G100 (below).
+When the signal proves a false premise in a criterion that a worker run wrote on a tracking or gap issue, test it against G100 first.
 When the signal has a recommendation, test the item against G54 before you open a `decision` issue.
 When the recommended option is only a wait, open no `decision` issue: use G66 (below).
 When the issue is a child of a split and the signal reports a conflict between its acceptance criteria, test the item against G88 (below) before you set the type.
@@ -857,7 +862,7 @@ Do not open a `decision` issue for this.
 This rule has limits:
 
 - It applies only to an issue that this run created for a red `main`.
-- Do not add or change a `stage:*`, `agent:*` or `expedite` label on any other issue. G21, G41, G49, G54, G76, G80, G83, G85, G86, G87, G90, G91, G92, G93, G94, G96, G98 and G99 are the only other label changes.
+- Do not add or change a `stage:*`, `agent:*` or `expedite` label on any other issue. G21, G41, G49, G54, G76, G80, G83, G85, G86, G87, G90, G91, G92, G93, G94, G96, G98, G99 and G100 are the only other label changes.
 - When the fix needs a choice between two options, open a `decision` issue as before (step 5).
 
 #### A release blocker (expedite by decision)
@@ -1695,7 +1700,7 @@ That reason does not hold for a criterion that the desk wrote and that the owner
 
 Use this rule when all of these are true:
 
-1. The desk wrote the criterion. Read the author and the edit history of the issue body, or the `desk:` comment that added the criterion. When the owner wrote it, or you cannot show who wrote it, this rule does not apply.
+1. The desk wrote the criterion. Read the author and the edit history of the issue body, or the `desk:` comment that added the criterion. When the owner wrote it, or you cannot show who wrote it, this rule does not apply. For a sentence that a worker run wrote on a tracking or gap issue, use G100.
 2. No comment or signal shows that the owner confirmed that criterion, and it is not a quote of the owner's words.
 3. The spec proves that the premise of the criterion is false, with evidence that you read in this pass: the file and the line, the run, or the commit. A premise is a fact about the present system that the criterion assumes. An opinion that the criterion is too hard is not such a proof.
 4. The intent of the criterion can still be stated: the defect that the issue reports is still tested.
@@ -2239,6 +2244,30 @@ Write the item with these parts:
 Do not execute this item under G21 or G54, and do not edit the criterion yourself: an option that narrows a criterion stays outside G54. The desk decides and does the writes.
 The item stays `類型：需要使用者` when a check above is `not shown`, when the narrowed criterion removes a case that a test of the default branch covers, or when the criterion is a milestone exit condition.
 This rule adds no write. The routine prompt needs no new line.
+
+### A false criterion that a worker run wrote on a tracking or gap issue (G100)
+
+An audit or a worker run can copy an acceptance sentence to a new tracking or gap issue when its premise is no longer true. A spec run does not change a criterion, so it reports `blocked`. The owner and the desk did not write that sentence (evidence, 2026-12-05: faberline/aw#834. faberline/rsqlite#197 asked for a test of an "unsupported" GROUP BY, which is supported. The supervisor wrote a correct item and did not execute it. The desk did it about 4.5 hours later).
+
+This is not G69 (a sentence of the desk) and not G88 (a conflict that a split wrote). Restate the sentence in the same pass only when all of these are true. Read each one in this pass (G14, G19, G24):
+
+1. The issue is an open tracking or gap issue of `<target>`, and a worker run wrote the criterion: the body has the `aw` footer (G99, condition 3) or a line that starts with `Tracks`. No comment of the owner or the desk confirms the sentence, on this issue or on the issue that it was copied from. When you cannot show who wrote it, this rule does not apply.
+2. The newest signal of the issue is a spec `blocked` signal that proves, with the file and the line on the default branch, that the premise of the sentence is false. You read those lines at the head of the default branch in this pass, and they show the same.
+3. The new sentence removes, skips or weakens no test, threshold, coverage line or timeout (G45). It changes no other criterion.
+4. It needs no payment, no tag and no change of product direction. A frozen contract, a milestone exit condition and a new or changed public interface are product direction here.
+5. The old sentence stays in the body, word for word, as a record.
+6. The false premise is the only reason of the signal, and no other prerequisite of the issue is open.
+
+Do the checks of "Before you write" (G54) first. Then do these writes, in this order, and read the issue back (G26):
+
+1. Edit the body of the issue. Change only the criterion: write the new sentence, and under it the line `Old criterion (kept as a record): "<old sentence>"`. Post the body from a file (G26).
+2. Post one comment that starts with `desk:`. It has the link of the signal, the false premise with file and line, the old sentence, the new sentence and what does not change, and ends with `(G100)`.
+3. Remove the label `blocked`. Do not change another label.
+4. Set the `Waits for:` line in the body to `Waits for: none`, on a line of its own.
+
+Restate at most 3 issues in one pass. Write one line for each on the board under `這一輪做了什麼`, with the link. Open no `decision` issue for it. When an open `decision(<repo>)` issue already has the item, post one comment there with the link of your `desk:` comment.
+
+In every other case the item goes to the desk as before (G20, G69): a check is `not shown`, the count of 3 is reached, or the routine prompt has no G100 sentence.
 
 ### An issue that waits for a target that no run can read (G89)
 
