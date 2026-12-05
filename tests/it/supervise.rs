@@ -46,6 +46,10 @@ struct Source {
     own_tags: &'static [&'static str],
     /// Title and body of the `decision` items of `o/aw`.
     decisions: &'static [(&'static str, &'static str)],
+    /// `aw.toml` turns the untagged check off.
+    untagged_off: bool,
+    /// The newest commit of `o/r` has no green `ci` run.
+    not_green: bool,
 }
 
 impl SuperviseSource for Source {
@@ -142,6 +146,20 @@ impl SuperviseSource for Source {
             return Err("version failed".into());
         }
         Ok(self.version.map(str::to_string))
+    }
+    fn untagged_release_on(&self, repo: &str) -> Result<bool, ReadError> {
+        assert_eq!(repo, "o/r");
+        if self.fail == Some("config") {
+            return Err("config failed".into());
+        }
+        Ok(!self.untagged_off)
+    }
+    fn newest_ci_green(&self, repo: &str) -> Result<bool, ReadError> {
+        assert_eq!(repo, "o/r");
+        if self.fail == Some("ci") {
+            return Err("ci failed".into());
+        }
+        Ok(!self.not_green)
     }
     fn decisions(&self, board_repo: &str) -> Result<Vec<(String, String)>, ReadError> {
         assert_eq!(board_repo, "o/aw");
@@ -782,21 +800,112 @@ fn the_check_gives_at_most_five_expedite_blockers() {
 }
 
 #[test]
-fn events_that_cannot_be_read_are_an_error() {
-    let err = run(&Source {
+fn events_that_cannot_be_read_keep_the_result() {
+    let c = with_pin(Source {
         fail: Some("events"),
         ..blocked_expedite(&[])
-    })
-    .unwrap_err();
-    assert_eq!(err, "events failed");
-    // With no candidate, no event is read.
+    });
+    assert!(c.quick, "{c}");
+    assert_eq!(c.expedite_note.as_deref(), Some("events failed"));
     assert!(
-        run(&Source {
-            fail: Some("events"),
-            ..Source::default()
-        })
-        .is_ok()
+        c.to_string()
+            .ends_with(" expedite_blockers=unread core_pin_ignored=0 untagged=none"),
+        "{c}"
     );
+    // With no candidate, no event is read.
+    let c = with_pin(Source {
+        fail: Some("events"),
+        ..Source::default()
+    });
+    assert_eq!(c.expedite_note, None);
+}
+
+#[test]
+fn a_candidate_pin_one_release_back_has_no_grace() {
+    let c = with_pin(pinned(&["v0.6.1-rc.1"]));
+    assert_eq!(c.core_pin.back(), 1);
+    assert_eq!(c.core_cr3.word(), "0");
+}
+
+#[test]
+fn an_untagged_release_waits_for_a_green_main_a_free_board_and_the_config() {
+    // `main` is not known: the tag is shown, and the run stays quick.
+    let c = with_pin(Source {
+        not_green: true,
+        ..prepared()
+    });
+    assert!(c.quick, "{c}");
+    assert_eq!(c.untagged.word(), "v0.6.2");
+    // `aw.toml` turns the check off.
+    let c = with_pin(Source {
+        untagged_off: true,
+        ..prepared()
+    });
+    assert!(c.quick, "{c}");
+    assert_eq!(c.untagged.word(), "off");
+    // The board holds the tag while the named issue is open.
+    for (issue, word) in [(1, "none"), (999, "v0.6.2")] {
+        let first = run(&prepared()).unwrap();
+        let marker = Marker {
+            fp: first.fp,
+            full: "2026-11-18T09:10:40Z".into(),
+        };
+        let board = format!(
+            "{}\n<!-- aw:untagged tag=v0.6.2 issue=#{issue} -->",
+            marker.render()
+        );
+        let c = run(&Source {
+            board: Some(board),
+            ..prepared()
+        })
+        .unwrap();
+        assert_eq!(c.untagged.word(), word, "{c}");
+        assert_eq!(c.quick, word == "none", "{c}");
+    }
+}
+
+#[test]
+fn gh_reads_the_untagged_switch_and_the_newest_ci_run() {
+    let mut m = HashMap::new();
+    for (repo, config) in [
+        ("off", "[supervise]\nuntagged_release = false\n"),
+        ("on", "[desk]\norg = \"o\"\n"),
+        ("word", "[supervise]\nuntagged_release = \"no\"\n"),
+        ("bad", "= x"),
+    ] {
+        m.insert(format!("repos/o/{repo}/contents/aw.toml"), packed(config));
+    }
+    for (repo, status, conclusion) in [
+        ("green", "completed", "\"success\""),
+        ("red", "completed", "\"failure\""),
+        ("runs", "in_progress", "null"),
+    ] {
+        m.insert(
+            format!("repos/o/{repo}/commits"),
+            r#"[{"sha":"abc"}]"#.to_string(),
+        );
+        m.insert(
+            format!("repos/o/{repo}/actions/workflows/ci.yml/runs?head_sha=abc"),
+            format!(r#"{{"workflow_runs":[{{"status":"{status}","conclusion":{conclusion}}}]}}"#),
+        );
+    }
+    m.insert(
+        "repos/o/noci/commits".to_string(),
+        r#"[{"sha":"abc"}]"#.to_string(),
+    );
+    m.insert("repos/o/empty/commits".to_string(), "[]".to_string());
+    let desk = GhDesk::with_api(Paths(m));
+    assert!(!desk.untagged_release_on("o/off").unwrap());
+    assert!(desk.untagged_release_on("o/on").unwrap());
+    assert!(desk.untagged_release_on("o/none").unwrap());
+    assert!(desk.untagged_release_on("o/word").is_err());
+    assert!(desk.untagged_release_on("o/bad").is_err());
+    assert!(desk.newest_ci_green("o/green").unwrap());
+    for repo in ["o/red", "o/runs", "o/noci"] {
+        assert!(!desk.newest_ci_green(repo).unwrap(), "{repo}");
+    }
+    assert!(desk.newest_ci_green("o/empty").is_err());
+    assert!(desk.newest_ci_green("o/none").is_err());
 }
 
 #[test]
@@ -919,7 +1028,7 @@ fn a_tag_that_something_names_is_not_a_reason() {
 
 #[test]
 fn a_release_that_cannot_be_read_keeps_the_result() {
-    for part in ["version", "tags", "decisions"] {
+    for part in ["version", "tags", "config", "decisions", "ci"] {
         let c = with_pin(Source {
             fail: Some(part),
             ..prepared()

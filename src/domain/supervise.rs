@@ -54,6 +54,13 @@ pub trait SuperviseSource {
     /// The version of the root `Cargo.toml` of `repo`; `None` when there is
     /// no file or no version.
     fn manifest_version(&self, repo: &str) -> Result<Option<String>, ReadError>;
+    /// `[supervise] untagged_release` of `aw.toml` of `repo`; `true` when
+    /// there is no file or no key.
+    fn untagged_release_on(&self, repo: &str) -> Result<bool, ReadError>;
+    /// Did the `ci.yml` run of the newest commit of the default branch of
+    /// `repo` end with success (G73)? `false` when it runs, failed or is not
+    /// there.
+    fn newest_ci_green(&self, repo: &str) -> Result<bool, ReadError>;
     /// Title and body of every issue of `board_repo` with the label
     /// `decision`, open and closed.
     fn decisions(&self, board_repo: &str) -> Result<Vec<(String, String)>, ReadError>;

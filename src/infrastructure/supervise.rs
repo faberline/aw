@@ -97,6 +97,38 @@ impl<A: Api> SuperviseSource for GhDesk<A> {
         root_version(&text).map_err(|e| format!("gh api {path}: {e}"))
     }
 
+    fn untagged_release_on(&self, repo: &str) -> Result<bool, ReadError> {
+        let Some((path, text)) = file(self, repo, "aw.toml")? else {
+            return Ok(true);
+        };
+        let doc: toml::Table = text
+            .parse()
+            .map_err(|_| format!("gh api {path}: not TOML"))?;
+        match doc.get("supervise").and_then(|s| s.get("untagged_release")) {
+            None => Ok(true),
+            Some(value) => value.as_bool().ok_or_else(|| {
+                format!("gh api {path}: supervise.untagged_release is not true or false")
+            }),
+        }
+    }
+
+    fn newest_ci_green(&self, repo: &str) -> Result<bool, ReadError> {
+        let path = format!("repos/{repo}/commits?per_page=1");
+        let commits = self.json(&path)?;
+        let sha = commits[0]["sha"]
+            .as_str()
+            .ok_or_else(|| format!("gh api {path}: no commit"))?;
+        let path = format!("repos/{repo}/actions/workflows/ci.yml/runs?head_sha={sha}&per_page=1");
+        let runs = match self.json(&path) {
+            Ok(runs) => runs,
+            Err(e) if e.contains("HTTP 404") => return Ok(false),
+            Err(e) => return Err(e),
+        };
+        let run = &runs["workflow_runs"][0];
+        Ok(run["status"].as_str() == Some("completed")
+            && run["conclusion"].as_str() == Some("success"))
+    }
+
     fn decisions(&self, board_repo: &str) -> Result<Vec<(String, String)>, ReadError> {
         let rows = self.rows(&format!(
             "repos/{board_repo}/issues?state=all&labels=decision"

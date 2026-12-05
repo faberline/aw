@@ -116,6 +116,13 @@ fn the_rules_of_issue_824_have_a_step_a_field_and_a_prompt_sentence() {
     assert!(prompt.contains("add the label `expedite` to the open re-pin issue"));
     assert!(prompt.contains("or when each open issue with a stage label is `blocked`"));
     assert!(prompt.contains("Under G96 of the skill only:"));
+    // The block of G96 has a wait that the check can read: G87 and G89 stay quiet.
+    assert!(main.contains("(G96 blocked)"));
+    assert!(prompt.contains("set the `Waits for:` line in the body of that issue"));
+    // A reused issue that does not name the tag does not repeat `untagged-release`.
+    assert!(main.contains("<!-- aw:untagged tag=<tag> issue=#<n> -->"));
+    assert!(quick.contains("`off`"));
+    assert!(quick.contains("expedite_blockers=unread"));
     // Items 5, 8 and 9 of the issue.
     assert!(quick.contains("`untagged-release`"));
     assert!(quick.contains("core_pin_ignored=<n> untagged=<tag>"));

@@ -124,22 +124,31 @@ date cannot be read; an unread date changes nothing else. The line ends with
 `expedite_blockers=<issue numbers>` or `expedite_blockers=none`: at most 5 open
 issues of the repository with a stage label and no `expedite` that a
 `Waits for:` line in the body of an open `expedite` issue names, and whose
-`expedite` nobody removed. The check reads the events of those candidates only,
-and an events read that fails is an error. With one or more, the same hash gives
-`full reason=expedite-blocker` (supervisor rule G94).
+`expedite` nobody removed. The check reads the events of those candidates only.
+With one or more, the same hash gives `full reason=expedite-blocker`
+(supervisor rule G94). When the events cannot be read, the check keeps the
+result that it has without them, the line says `expedite_blockers=unread`, and
+stderr has one line
+`aw: expedite blockers not read, the check keeps its result: <cause>`.
 The line then has `core_pin_ignored=<n>`: the old `core` pins that `aw.toml`
 lists in `[standards.core_reuse] intentional_old_pins`
 ([core reuse](docs/standards/core-reuse.md)). They are not part of `core_pin=`
-or `core_cr3_h=`. The line ends with `untagged=<tag>`, `untagged=none` or
-`untagged=unread`. A tag means that the version in the root `Cargo.toml` of the
-default branch is newer than the newest release tag (`vX.Y.Z` or
-`<name>@X.Y.Z`), that no open issue of the repository names the new tag, and
-that no `decision(<name>)` issue of the board repository, open or closed, names
-it. With a tag, the same hash gives `full reason=untagged-release` (supervisor
-rule G97). A repository with no release tag gives `none`. When the version, the
-tags or the `decision` issues cannot be read, the line says `untagged=unread`,
-the check keeps its result, and stderr has one line
-`aw: untagged release not read, the check keeps its result: <cause>`.
+or `core_cr3_h=`. The line ends with `untagged=<tag>`, `untagged=none`,
+`untagged=off` or `untagged=unread`. A tag means that the version in the root
+`Cargo.toml` of the default branch is newer than the newest release tag
+(`vX.Y.Z` or `<name>@X.Y.Z`), that no open issue of the repository names the new
+tag, that no `decision(<name>)` issue of the board repository, open or closed,
+names it, and that the board does not hold it with a line
+`<!-- aw:untagged tag=<tag> issue=#<n> -->` whose issue `<n>` is open. With a
+tag, the same hash gives `full reason=untagged-release` only when the `ci` run
+of the newest commit of the default branch ended with success (supervisor rule
+G97). A repository with no release tag gives `none`. A repository that moves its
+version in a normal pull request sets `[supervise] untagged_release = false` in
+its `aw.toml`; the line then says `untagged=off`. When the version, the tags,
+`aw.toml`, the `decision` issues or the `ci` run cannot be read, the line says
+`untagged=unread`, the check keeps its result, and stderr has one line
+`aw: untagged release not read, the check keeps its result: <cause>`. A core pin
+on a release candidate has no CR3 grace: the line says `core_cr3_h=0`.
 
 Since 0.7.83 a comment with the marker `<!-- aw:sent-back -->`, newer than the
 newest signal, sends an issue back to the stage of its label, as a `desk:`

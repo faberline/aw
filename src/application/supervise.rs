@@ -5,6 +5,7 @@ use std::fmt;
 
 use crate::domain::desk::facts::RepoFacts;
 use crate::domain::desk::ports::ReadError;
+use crate::domain::standards::core_reuse::release_version;
 use crate::domain::supervise::core_pin::{
     CorePin, Cr3, core_pin, covers, cr3_hours_left, is_repin_issue, names_tag,
 };
@@ -40,6 +41,10 @@ pub struct Check {
     /// The blockers of `expedite` issues that need the label, at most
     /// `expedite::LIMIT` (G94).
     pub expedite_blockers: Vec<u64>,
+    /// Why the events for `expedite_blockers` could not be read. The list is
+    /// then empty, the line says `expedite_blockers=unread`, and the check
+    /// keeps the result that it has without it.
+    pub expedite_note: Option<String>,
     /// The number of `core` tags that `intentional_old_pins` of `aw.toml`
     /// takes out of the pin (faberline/aw#825).
     pub core_ignored: usize,
@@ -77,7 +82,10 @@ impl fmt::Display for Check {
             self.core_pin.word(),
             self.core_pin.back(),
             self.core_cr3.word(),
-            numbers(&self.expedite_blockers),
+            match self.expedite_note {
+                Some(_) => "unread".to_string(),
+                None => numbers(&self.expedite_blockers),
+            },
             self.core_ignored,
             self.untagged.word()
         )
@@ -110,27 +118,35 @@ fn read_core_pin(source: &dyn SuperviseSource, repo: &str) -> Result<(CorePin, u
     Ok((core_pin(&pins.tags, &source.tags(&core)?), ignored))
 }
 
-/// The release of `repo` that waits for its tag. The `decision` items of
-/// `board_repo` are read only when no open issue of `repo` names the tag.
+/// The release of `repo` that waits for its tag, and whether it makes the run
+/// full: only on a green newest commit (G97 step 2 opens nothing otherwise).
+/// The `decision` items of `board_repo` are read only when no open issue of
+/// `repo` names the tag and the board does not hold it.
 fn read_untagged(
     source: &dyn SuperviseSource,
     repo: &str,
     board_repo: &str,
+    board: Option<&str>,
     facts: &RepoFacts,
-) -> Result<Untagged, ReadError> {
+) -> Result<(Untagged, bool), ReadError> {
+    let none = Ok((Untagged::None, false));
     let Some(version) = source.manifest_version(repo)? else {
-        return Ok(Untagged::None);
+        return none;
     };
     let Some(tag) = untagged::candidate(repo, &version, &source.tags(repo)?) else {
-        return Ok(Untagged::None);
+        return none;
     };
+    if !source.untagged_release_on(repo)? {
+        return Ok((Untagged::Off, false));
+    }
     let named = untagged::named_by_issue(facts, &tag)
+        || untagged::held_by_board(board, facts, &tag)
         || untagged::named_by_decision(repo, &source.decisions(board_repo)?, &tag);
-    Ok(if named {
-        Untagged::None
-    } else {
-        Untagged::Tag(tag)
-    })
+    if named {
+        return none;
+    }
+    let green = source.newest_ci_green(repo)?;
+    Ok((Untagged::Tag(tag), green))
 }
 
 /// An open issue of `repo` names the release `newest`: in its title or body,
@@ -159,9 +175,12 @@ fn read_cr3(source: &dyn SuperviseSource, repo: &str, pin: &CorePin, now: i64) -
     match pin {
         CorePin::Current => Cr3::None,
         CorePin::Unread => Cr3::Unread,
+        // A release candidate is not the release before: CR3 has no grace.
         CorePin::Behind {
-            newest, back: 1, ..
-        } => core_of(repo)
+            pin,
+            newest,
+            back: 1,
+        } if release_version(pin).is_some() => core_of(repo)
             .and_then(|core| source.tag_date(&core, newest).ok())
             .and_then(|date| cr3_hours_left(&date, now))
             .map_or(Cr3::Unread, Cr3::Hours),
@@ -224,23 +243,28 @@ pub fn check(
         Err(e) => (CorePin::Unread, 0, Some(e)),
     };
     // The same for a release that waits for its tag.
-    let (untagged, untagged_note) = match read_untagged(source, repo, board_repo, &facts) {
-        Ok(untagged) => (untagged, None),
-        Err(e) => (Untagged::Unread, Some(e)),
-    };
+    let (untagged, untagged_waits, untagged_note) =
+        match read_untagged(source, repo, board_repo, board.as_deref(), &facts) {
+            Ok((untagged, waits)) => (untagged, waits, None),
+            Err(e) => (Untagged::Unread, false, Some(e)),
+        };
     let needs_issue = match pin.newest() {
         Some(newest) => !core_issue_is_open(source, repo, &facts, newest)?,
         None => false,
     };
     let core_cr3 = read_cr3(source, repo, &pin, now);
-    let expedite_blockers = read_expedite_blockers(source, repo, &facts)?;
+    // And for the events of the G94 candidates.
+    let (expedite_blockers, expedite_note) = match read_expedite_blockers(source, repo, &facts) {
+        Ok(found) => (found, None),
+        Err(e) => (Vec::new(), Some(e)),
+    };
     let waiting = Waiting {
         red: snap.red,
         unclaimable: !stuck.is_empty(),
         unreadable_wait: !unreadable.is_empty(),
         core_pin: needs_issue,
         expedite_blocker: !expedite_blockers.is_empty(),
-        untagged: matches!(untagged, Untagged::Tag(_)),
+        untagged: untagged_waits,
     };
     let (quick, reason, full_age_min) = decide_all(&snap.fp, board.as_deref(), now, waiting);
     let last_fp = board
@@ -260,6 +284,7 @@ pub fn check(
         core_note,
         core_cr3,
         expedite_blockers,
+        expedite_note,
         core_ignored,
         untagged,
         untagged_note,
