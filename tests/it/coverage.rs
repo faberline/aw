@@ -294,6 +294,183 @@ fn cov6_is_skipped_without_a_base_measured_value() {
     assert_eq!(status(&report, "COV6"), "skipped");
 }
 
+const FILES_SCRIPT: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/.github/actions/coverage/files.sh"
+);
+
+/// The data that check.sh writes to COVERAGE_FILES_OUT.
+fn files_of(dir: &Path) -> String {
+    let config = write(
+        dir,
+        "aw.toml",
+        "[standards.coverage]\nline = 50.0\ntarget = 100\n",
+    );
+    let path = dir.join("files.txt");
+    let out = Command::new("bash")
+        .arg(SCRIPT)
+        .arg(dir.join("summary.json"))
+        .arg(config)
+        .env("COVERAGE_ROOT", dir)
+        .env("COVERAGE_FILES_OUT", &path)
+        .env_remove("GITHUB_STEP_SUMMARY")
+        .output()
+        .unwrap();
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(report.get("uncovered_files").is_none(), "{report}");
+    path.display().to_string()
+}
+
+fn files_sh(args: &[&str]) -> String {
+    let out = Command::new("bash")
+        .arg(FILES_SCRIPT)
+        .args(args)
+        .env_remove("GITHUB_STEP_SUMMARY")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap()
+}
+
+#[test]
+fn the_change_per_file_is_printed_and_recorded() {
+    // faberline/aw#824 item 6: a cloud run cannot download the artifact.
+    let base = files_of(&workspace(
+        "files-base",
+        &[
+            ("src/a.rs", 100, 90),
+            ("src/b c.rs", 50, 40),
+            ("src/s.rs", 9, 8),
+        ],
+    ));
+    let head = files_of(&workspace(
+        "files-head",
+        &[
+            ("src/a.rs", 100, 80),
+            ("src/b c.rs", 50, 50),
+            ("src/s.rs", 9, 8),
+        ],
+    ));
+    assert_eq!(
+        std::fs::read_to_string(&head).unwrap(),
+        "20 100 src/a.rs\n1 9 src/s.rs\n"
+    );
+    let out = files_sh(&[&head, &base]);
+    assert!(
+        out.contains(
+            "::notice title=aw-coverage-files::part 1/1%0A20 100 src/a.rs%0A1 9 src/s.rs\n"
+        ),
+        "{out}"
+    );
+    assert!(out.contains("| `src/a.rs` | 10 | 20 | +10 |"), "{out}");
+    assert!(out.contains("| `src/b c.rs` | 10 | 0 | -10 |"), "{out}");
+    assert!(!out.contains("| `src/s.rs`"), "{out}");
+    assert!(
+        out.contains("::notice title=aw-coverage-change::2 files differ in uncovered lines (change, base, now, file)%0A+10 10 20 src/a.rs%0A-10 10 0 src/b c.rs\n"),
+        "{out}"
+    );
+    let same = files_sh(&[&head, &head]);
+    assert!(
+        same.contains("aw-coverage-change::0 files differ"),
+        "{same}"
+    );
+    // The largest rise is first: 20 comes before 5, and a fall comes last.
+    let dir = workspace("files-order", &[]);
+    let before = write(&dir, "base.txt", "30 40 src/fall.rs\n");
+    let after = write(&dir, "now.txt", "5 9 src/a.rs\n20 99 src/z.rs\n");
+    let ordered = files_sh(&[&after, &before]);
+    assert!(
+        ordered.contains("%0A+20 0 20 src/z.rs%0A+5 0 5 src/a.rs%0A-30 30 0 src/fall.rs\n"),
+        "{ordered}"
+    );
+    // Without data of the base there is no change.
+    let alone = files_sh(&[&head, "/no/such/file"]);
+    assert!(!alone.contains("aw-coverage-change"), "{alone}");
+}
+
+#[test]
+fn large_data_is_split_into_parts_and_too_large_data_is_not_recorded() {
+    let dir = workspace("files-large", FILES);
+    let line = |i: usize| format!("1 2 src/{}/{i}.rs\n", "x".repeat(90));
+    let two = write(&dir, "two", &(0..60).map(line).collect::<String>());
+    let out = files_sh(&[&two]);
+    assert!(out.contains("aw-coverage-files::part 1/2%0A"), "{out}");
+    assert!(out.contains("aw-coverage-files::part 2/2%0A"), "{out}");
+    let many = write(&dir, "many", &(0..600).map(line).collect::<String>());
+    let out = files_sh(&[&many]);
+    assert!(
+        out.contains("aw-coverage-files::not recorded: 600 files"),
+        "{out}"
+    );
+    assert!(!out.contains("part 1/"), "{out}");
+    let none = write(&dir, "none", "");
+    assert!(files_sh(&[&none]).contains("aw-coverage-files::part 1/1\n"));
+}
+
+/// The data that base-measured.sh writes for these annotation messages of the
+/// title `aw-coverage-files`; `None` when it writes no file.
+fn base_files(name: &str, messages: &[&str]) -> Option<String> {
+    let dir = std::env::temp_dir().join(format!("aw-it-basef-{}-{name}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut annotations = vec![json!({"title": "aw-coverage", "message": "measured=80"})];
+    annotations.extend(
+        messages
+            .iter()
+            .map(|m| json!({"title": "aw-coverage-files", "message": m})),
+    );
+    let annotations = Value::Array(annotations);
+    let fake = format!(
+        r#"#!/usr/bin/env bash
+case "$*" in
+  *"commits?sha="*) echo basesha ;;
+  *"/check-runs?"*) echo 7 ;;
+  *"/annotations"*) echo '{annotations}' | jq -r "${{@: -1}}" ;;
+esac
+"#
+    );
+    std::fs::write(dir.join("gh"), fake).unwrap();
+    Command::new("chmod")
+        .arg("+x")
+        .arg(dir.join("gh"))
+        .status()
+        .unwrap();
+    let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap());
+    let script = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/.github/actions/coverage/base-measured.sh"
+    );
+    let files = dir.join("base.txt");
+    let _ = std::fs::remove_file(&files);
+    let out = Command::new("bash")
+        .args([script, "faberline/x", "abc"])
+        .arg(&files)
+        .env("PATH", path)
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8(out.stdout).unwrap().trim(), "80");
+    std::fs::read_to_string(files).ok()
+}
+
+#[test]
+fn the_base_files_are_read_from_all_parts() {
+    let both = ["part 2/2\n3 4 src/b.rs", "part 1/2\n1 2 src/a.rs"];
+    assert_eq!(
+        base_files("both", &both).as_deref(),
+        Some("1 2 src/a.rs\n3 4 src/b.rs\n")
+    );
+    assert_eq!(base_files("empty", &["part 1/1"]).as_deref(), Some(""));
+    assert_eq!(base_files("half", &both[..1]), None);
+    assert_eq!(base_files("old", &[]), None);
+    assert_eq!(
+        base_files("big", &["not recorded: 900 files need 9 parts"]),
+        None
+    );
+}
+
 /// A fake `gh` that answers the three calls of base-measured.sh from a
 /// table: `message` is the annotation of check run 7 on the base commit.
 fn base_measured(message: Option<&str>) -> String {

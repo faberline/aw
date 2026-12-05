@@ -65,7 +65,7 @@ fn each_rule_number_is_defined_once() {
         assert_eq!(at.len(), 1, "G{n} is defined in {at:?}");
     }
     let all: Vec<u32> = found.keys().copied().collect();
-    assert_eq!(all, (1..=96).collect::<Vec<u32>>());
+    assert_eq!(all, (1..=98).collect::<Vec<u32>>());
 }
 
 #[test]
@@ -94,7 +94,7 @@ fn the_core_pin_reason_has_a_pass_step_and_a_rule() {
     assert!(main.contains("#### A cancelled check on the newest head"));
     let prompt = read("ROUTINE-PROMPT.md");
     assert!(prompt.contains("Under G94 of the skill only:"));
-    assert!(prompt.contains("G93, G94 or G96 above)"));
+    assert!(prompt.contains("G93, G94, G96 or G98 above)"));
     assert!(prompt.contains("with the conclusion `cancelled` on its newest head"));
 }
 
@@ -116,6 +116,15 @@ fn the_rules_of_issue_824_have_a_step_a_field_and_a_prompt_sentence() {
     assert!(prompt.contains("add the label `expedite` to the open re-pin issue"));
     assert!(prompt.contains("or when each open issue with a stage label is `blocked`"));
     assert!(prompt.contains("Under G96 of the skill only:"));
+    // Items 5, 8 and 9 of the issue.
+    assert!(quick.contains("`untagged-release`"));
+    assert!(quick.contains("core_pin_ignored=<n> untagged=<tag>"));
+    assert!(steps.contains("(G97, below)"));
+    assert!(steps.contains("(G98, below)"));
+    assert!(main.contains("### A merged release preparation with no tag (G97)"));
+    assert!(main.contains("#### An issue that a spec signal asks the desk to open"));
+    assert!(read("special-blocked-recheck.md").contains("`merged, not in a tag`"));
+    assert!(prompt.contains("Under G98 of the skill only:"));
     let worker = std::fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("plugins/faberline/skills/aw-worker/SKILL.md"),

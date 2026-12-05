@@ -89,7 +89,11 @@ So in each run, after step 4, do this sweep over all of them.
 1. List all open issues of `<target>` with the label `blocked`. Page through the list (`per_page=100`, follow `page`). Do not stop at the first page. Skip pull requests.
 2. For each issue find what it waits for: the last aw signal with `outcome=blocked`, the last `desk:` or supervisor comment, and each `Waits for:` line of the body (G38).
 3. Read each named blocker once: its `state` and `state_reason`. Keep the result in a table in this run and do not read the same blocker twice. The cost is one list call for each page and one read for each distinct blocker.
-4. Decide for each issue:
+4. Decide for each issue. Use the first line of this list first:
+   - A blocker of another repository is `closed` with `state_reason=completed`, the issue needs a release of that repository (the pin check of G10), and no tag holds the fix: keep `blocked`, and point the wait at the release issue. Search the open issues of that repository whose title starts with `release: publish` (G98 opens one).
+     - A release issue is open and no `Waits for:` line names it: replace the line of the closed blocker with `Waits for: <owner>/<repo>#<release issue>`, alone on its line (a body edit of G54, when its checks pass). Post one comment: the fix and its merge time, the newest tag, and the release issue.
+     - No release issue is open: post one comment: the fix and its merge time, the newest tag, and `merged, not in a tag`. When an open `decision` item asks for that tag, link it. Write the same on the board. The supervisor of that repository opens the release issue (G97, G98).
+     - The release issue is closed as completed and the tag still does not hold the fix, or this repository does not pin the tag: the pin check of G10 says what is missing.
    - Every named blocker is `closed` with `state_reason=completed`: remove `blocked` (label only), keep the `stage:*` label, and post one comment with each blocker number and its `closed_at`.
    - A blocker is `closed` with `state_reason=not_planned`: read its `split` signal or its closing comment and find the issues that replace it. Post one comment `now waits for #X, #Y` and keep `blocked`. When no replacement exists, do not write to the issue: put it on the status board as needing a decision.
    - A blocker is open: leave it.

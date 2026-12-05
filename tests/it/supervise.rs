@@ -7,6 +7,7 @@ use std::process::Command;
 use aw::application::supervise::{board_title, check};
 use aw::domain::desk::facts::{CommentFact, IssueFact, RepoFacts, RunFact};
 use aw::domain::desk::ports::ReadError;
+use aw::domain::supervise::core_pin::Pins;
 use aw::domain::supervise::{Marker, SuperviseSource};
 use aw::infrastructure::desk::{Api, GhDesk};
 
@@ -37,6 +38,14 @@ struct Source {
     more: Vec<(u64, &'static [&'static str], &'static str)>,
     /// The issues that somebody removed `expedite` from.
     removed: &'static [u64],
+    /// The tags that `aw.toml` takes out of the pins.
+    ignored: &'static [&'static str],
+    /// The version of the root `Cargo.toml` of `o/r`.
+    version: Option<&'static str>,
+    /// The tags of `o/r`.
+    own_tags: &'static [&'static str],
+    /// Title and body of the `decision` items of `o/aw`.
+    decisions: &'static [(&'static str, &'static str)],
 }
 
 impl SuperviseSource for Source {
@@ -106,18 +115,44 @@ impl SuperviseSource for Source {
         Ok(self.open.contains(&key.as_str()))
     }
     fn tags(&self, repo: &str) -> Result<Vec<String>, ReadError> {
-        assert_eq!(repo, "o/core");
+        let tags = match repo {
+            "o/core" => self.tags,
+            "o/r" => self.own_tags,
+            other => panic!("tags of {other}"),
+        };
         if self.fail == Some("tags") {
             return Err("tags failed".into());
         }
-        Ok(self.tags.iter().map(|t| t.to_string()).collect())
+        Ok(tags.iter().map(|t| t.to_string()).collect())
     }
-    fn core_pins(&self, repo: &str, core: &str) -> Result<Vec<String>, ReadError> {
+    fn core_pins(&self, repo: &str, core: &str) -> Result<Pins, ReadError> {
         assert_eq!((repo, core), ("o/r", "o/core"));
         if self.fail == Some("pins") {
             return Err("pins failed".into());
         }
-        Ok(self.pins.iter().map(|t| t.to_string()).collect())
+        let owned = |list: &[&str]| list.iter().map(|t| t.to_string()).collect();
+        Ok(Pins {
+            tags: owned(self.pins),
+            ignored: owned(self.ignored),
+        })
+    }
+    fn manifest_version(&self, repo: &str) -> Result<Option<String>, ReadError> {
+        assert_eq!(repo, "o/r");
+        if self.fail == Some("version") {
+            return Err("version failed".into());
+        }
+        Ok(self.version.map(str::to_string))
+    }
+    fn decisions(&self, board_repo: &str) -> Result<Vec<(String, String)>, ReadError> {
+        assert_eq!(board_repo, "o/aw");
+        if self.fail == Some("decisions") {
+            return Err("decisions failed".into());
+        }
+        Ok(self
+            .decisions
+            .iter()
+            .map(|(title, body)| (title.to_string(), body.to_string()))
+            .collect())
     }
     fn tag_date(&self, repo: &str, _: &str) -> Result<String, ReadError> {
         assert_eq!(repo, "o/core");
@@ -323,7 +358,7 @@ fn an_unclaimable_issue_with_the_same_fingerprint_is_a_full_run() {
     assert!(
         stuck
             .to_string()
-            .ends_with(" unclaimable=397 unreadable_wait=none core_pin=none core_back=0 core_cr3_h=none expedite_blockers=none"),
+            .ends_with(" unclaimable=397 unreadable_wait=none core_pin=none core_back=0 core_cr3_h=none expedite_blockers=none core_pin_ignored=0 untagged=none"),
         "{stuck}"
     );
 }
@@ -342,7 +377,7 @@ fn an_answered_or_a_blocked_issue_is_still_a_quick_exit() {
         assert!(ok.unclaimable.is_empty());
         assert!(
             ok.to_string()
-                .ends_with(" unclaimable=none unreadable_wait=none core_pin=none core_back=0 core_cr3_h=none expedite_blockers=none"),
+                .ends_with(" unclaimable=none unreadable_wait=none core_pin=none core_back=0 core_cr3_h=none expedite_blockers=none core_pin_ignored=0 untagged=none"),
             "{ok}"
         );
     }
@@ -491,7 +526,7 @@ fn a_stale_cross_repo_wait_with_the_same_fingerprint_is_a_full_run() {
         assert_eq!(c.unreadable_wait, [1]);
         assert!(
             c.to_string()
-                .ends_with(" unclaimable=none unreadable_wait=1 core_pin=none core_back=0 core_cr3_h=none expedite_blockers=none"),
+                .ends_with(" unclaimable=none unreadable_wait=1 core_pin=none core_back=0 core_cr3_h=none expedite_blockers=none core_pin_ignored=0 untagged=none"),
             "{c}"
         );
     }
@@ -509,7 +544,7 @@ fn an_open_target_or_no_other_repo_target_is_still_a_quick_exit() {
         assert!(c.unreadable_wait.is_empty());
         assert!(
             c.to_string()
-                .ends_with("unreadable_wait=none core_pin=none core_back=0 core_cr3_h=none expedite_blockers=none"),
+                .ends_with("unreadable_wait=none core_pin=none core_back=0 core_cr3_h=none expedite_blockers=none core_pin_ignored=0 untagged=none"),
             "{c}"
         );
     }
@@ -549,7 +584,7 @@ fn a_pin_that_is_the_newest_release_and_no_pin_are_still_a_quick_exit() {
         assert_eq!(c.core_note, None);
         assert!(
             c.to_string()
-                .ends_with(" core_pin=none core_back=0 core_cr3_h=none expedite_blockers=none"),
+                .ends_with(" core_pin=none core_back=0 core_cr3_h=none expedite_blockers=none core_pin_ignored=0 untagged=none"),
             "{c}"
         );
     }
@@ -581,7 +616,7 @@ fn an_old_core_pin_with_the_same_fingerprint_is_a_full_run() {
         assert!(c.to_string().starts_with("full reason=core-pin fp="), "{c}");
         assert!(
             c.to_string().ends_with(&format!(
-                " core_pin={word} core_back={back} core_cr3_h={hours} expedite_blockers=none"
+                " core_pin={word} core_back={back} core_cr3_h={hours} expedite_blockers=none core_pin_ignored=0 untagged=none"
             )),
             "{c}"
         );
@@ -609,7 +644,7 @@ fn an_open_issue_that_names_the_newest_release_stops_the_reason() {
         // The line still gives the fact.
         assert!(
             c.to_string().ends_with(
-                " core_pin=v0.5.5..v0.6.1 core_back=2 core_cr3_h=0 expedite_blockers=none"
+                " core_pin=v0.5.5..v0.6.1 core_back=2 core_cr3_h=0 expedite_blockers=none core_pin_ignored=0 untagged=none"
             ),
             "{c}"
         );
@@ -642,7 +677,7 @@ fn a_core_pin_that_cannot_be_read_keeps_the_result() {
         assert_eq!(c.core_note, Some(format!("{part} failed")));
         assert!(
             c.to_string()
-                .ends_with(" core_pin=unread core_back=0 core_cr3_h=unread expedite_blockers=none"),
+                .ends_with(" core_pin=unread core_back=0 core_cr3_h=unread expedite_blockers=none core_pin_ignored=0 untagged=none"),
             "{c}"
         );
     }
@@ -665,7 +700,7 @@ fn a_release_date_that_cannot_be_read_changes_only_the_hours() {
     assert_eq!(c.reason.word(), "core-pin");
     assert!(
         c.to_string().ends_with(
-            " core_pin=v0.6.0..v0.6.1 core_back=1 core_cr3_h=unread expedite_blockers=none"
+            " core_pin=v0.6.0..v0.6.1 core_back=1 core_cr3_h=unread expedite_blockers=none core_pin_ignored=0 untagged=none"
         ),
         "{c}"
     );
@@ -705,7 +740,11 @@ fn an_expedite_blocker_with_the_same_fingerprint_is_a_full_run() {
             .starts_with("full reason=expedite-blocker fp="),
         "{c}"
     );
-    assert!(c.to_string().ends_with(" expedite_blockers=533"), "{c}");
+    assert!(
+        c.to_string()
+            .ends_with(" expedite_blockers=533 core_pin_ignored=0 untagged=none"),
+        "{c}"
+    );
 }
 
 #[test]
@@ -713,7 +752,11 @@ fn an_expedite_label_that_somebody_removed_is_not_asked_for_again() {
     let c = with_pin(blocked_expedite(&[533]));
     assert!(c.quick, "{c}");
     assert!(c.expedite_blockers.is_empty());
-    assert!(c.to_string().ends_with(" expedite_blockers=none"), "{c}");
+    assert!(
+        c.to_string()
+            .ends_with(" expedite_blockers=none core_pin_ignored=0 untagged=none"),
+        "{c}"
+    );
 }
 
 #[test]
@@ -732,7 +775,8 @@ fn the_check_gives_at_most_five_expedite_blockers() {
     });
     assert_eq!(c.expedite_blockers, [21, 23, 24, 25, 26]);
     assert!(
-        c.to_string().ends_with(" expedite_blockers=21,23,24,25,26"),
+        c.to_string()
+            .ends_with(" expedite_blockers=21,23,24,25,26 core_pin_ignored=0 untagged=none"),
         "{c}"
     );
 }
@@ -789,6 +833,153 @@ fn gh_reads_the_date_of_a_tag_and_the_removed_labels() {
 }
 
 #[test]
+fn an_ignored_old_pin_is_counted_and_is_not_a_reason() {
+    // faberline/aw#825: defer keeps one old tag for an upgrade test.
+    let c = with_pin(Source {
+        ignored: &["v0.5.4"],
+        ..pinned(&["v0.6.1"])
+    });
+    assert!(c.quick, "{c}");
+    assert!(
+        c.to_string()
+            .ends_with(" core_pin=none core_back=0 core_cr3_h=none expedite_blockers=none core_pin_ignored=1 untagged=none"),
+        "{c}"
+    );
+    // With no other pin, the tags of core are not read.
+    let c = with_pin(Source {
+        ignored: &["v0.5.4"],
+        fail: Some("tags"),
+        ..Source::default()
+    });
+    assert_eq!(c.core_note, None);
+    assert_eq!(c.core_ignored, 1);
+}
+
+/// A repository whose `main` has the version 0.6.2 and the newest tag
+/// `v0.6.1`.
+fn prepared() -> Source {
+    Source {
+        version: Some("0.6.2"),
+        own_tags: &["v0.6.1", "v0.6.0"],
+        ..Source::default()
+    }
+}
+
+#[test]
+fn a_merged_release_with_no_tag_and_no_question_is_a_full_run() {
+    // faberline/aw#824: faberline/core#742 was merged, and nobody asked for
+    // the tag v0.6.2.
+    let c = with_pin(prepared());
+    assert!(!c.quick, "{c}");
+    assert_eq!(c.reason.word(), "untagged-release");
+    assert!(
+        c.to_string()
+            .starts_with("full reason=untagged-release fp="),
+        "{c}"
+    );
+    assert!(
+        c.to_string()
+            .ends_with(" core_pin_ignored=0 untagged=v0.6.2"),
+        "{c}"
+    );
+}
+
+#[test]
+fn a_tag_that_something_names_is_not_a_reason() {
+    for source in [
+        Source {
+            body: "Waits for the tag v0.6.2.",
+            ..prepared()
+        },
+        Source {
+            decisions: &[("decision(r): push the tag", "v0.6.2 on abc")],
+            ..prepared()
+        },
+        // The tag is there, or the repository has no version.
+        Source {
+            own_tags: &["v0.6.2"],
+            ..prepared()
+        },
+        Source {
+            version: None,
+            ..prepared()
+        },
+    ] {
+        let c = with_pin(source);
+        assert!(c.quick, "{c}");
+        assert_eq!(c.untagged.word(), "none");
+    }
+    // A decision item of another repository does not name it.
+    let c = with_pin(Source {
+        decisions: &[("decision(x): push v0.6.2", "")],
+        ..prepared()
+    });
+    assert_eq!(c.reason.word(), "untagged-release");
+}
+
+#[test]
+fn a_release_that_cannot_be_read_keeps_the_result() {
+    for part in ["version", "tags", "decisions"] {
+        let c = with_pin(Source {
+            fail: Some(part),
+            ..prepared()
+        });
+        assert!(c.quick, "{c}");
+        assert_eq!(c.untagged_note, Some(format!("{part} failed")));
+        assert!(c.to_string().ends_with(" untagged=unread"), "{c}");
+    }
+}
+
+#[test]
+fn gh_reads_the_old_pins_the_version_and_the_decisions() {
+    let config = "[[standards.core_reuse.intentional_old_pins]]\nname = \"raft-runtime\"\nreason = \"upgrade test\"\n";
+    let mut m = HashMap::new();
+    m.insert(
+        "repos/o/r/contents/Cargo.toml".to_string(),
+        packed(MANIFEST),
+    );
+    m.insert("repos/o/r/contents/aw.toml".to_string(), packed(config));
+    m.insert(
+        "repos/o/w/contents/Cargo.toml".to_string(),
+        packed("[workspace.package]\nversion = \"0.2.0\"\n"),
+    );
+    m.insert(
+        "repos/o/p/contents/Cargo.toml".to_string(),
+        packed("[package]\nversion = \"0.3.0\"\n"),
+    );
+    m.insert("repos/o/bad/contents/Cargo.toml".to_string(), packed("= x"));
+    m.insert(
+        "repos/o/cfg/contents/Cargo.toml".to_string(),
+        packed(MANIFEST),
+    );
+    m.insert("repos/o/cfg/contents/aw.toml".to_string(), packed("= x"));
+    m.insert(
+        "repos/o/aw/issues?state=all&labels=decision".to_string(),
+        r#"[{"title":"decision(r): x","body":"y"},{"title":"decision(s): z","body":null}]"#
+            .to_string(),
+    );
+    let desk = GhDesk::with_api(Paths(m));
+    let pins = desk.core_pins("o/r", "o/core").unwrap();
+    assert_eq!(pins.tags, ["v0.5.5"]);
+    assert_eq!(pins.ignored, ["v0.6.0"]);
+    let err = desk.core_pins("o/cfg", "o/core").unwrap_err();
+    assert!(err.ends_with("contents/aw.toml: not TOML"), "{err}");
+    for (repo, version) in [("o/w", "0.2.0"), ("o/p", "0.3.0")] {
+        assert_eq!(
+            desk.manifest_version(repo).unwrap().as_deref(),
+            Some(version)
+        );
+    }
+    assert_eq!(desk.manifest_version("o/r").unwrap().as_deref(), None);
+    assert_eq!(desk.manifest_version("o/none").unwrap(), None);
+    assert!(desk.manifest_version("o/bad").is_err());
+    let found = desk.decisions("o/aw").unwrap();
+    assert_eq!(found[0], ("decision(r): x".into(), "y".into()));
+    assert_eq!(found[1].1, "");
+    assert!(desk.decisions("o/none").is_err());
+}
+
+#[test]
 fn core_itself_has_no_core_pin() {
     use aw::application::supervise::core_of;
     assert_eq!(core_of("faberline/tape").as_deref(), Some("faberline/core"));
@@ -824,13 +1015,14 @@ fn packed(text: &str) -> String {
 #[test]
 fn a_manifest_gives_each_core_tag_once() {
     use aw::infrastructure::supervise::manifest_core_pins;
+    let tags = |text: &str, core: &str| manifest_core_pins(text, core, &[]).unwrap().tags;
+    assert_eq!(tags(MANIFEST, "o/core"), ["v0.5.5", "v0.6.0"]);
+    assert!(tags(MANIFEST, "o/none").is_empty());
+    assert!(tags("", "o/core").is_empty());
     assert_eq!(
-        manifest_core_pins(MANIFEST, "o/core").unwrap(),
-        ["v0.5.5", "v0.6.0"]
+        manifest_core_pins("= x", "o/core", &[]).unwrap_err(),
+        "not TOML"
     );
-    assert!(manifest_core_pins(MANIFEST, "o/none").unwrap().is_empty());
-    assert!(manifest_core_pins("", "o/core").unwrap().is_empty());
-    assert_eq!(manifest_core_pins("= x", "o/core").unwrap_err(), "not TOML");
 }
 
 #[test]
@@ -864,12 +1056,12 @@ fn gh_reads_the_tags_and_the_core_pins() {
     assert_eq!(desk.tags("o/core").unwrap(), ["v0.6.1", "v0.6.0"]);
     assert!(desk.tags("o/none").is_err());
     assert_eq!(
-        desk.core_pins("o/r", "o/core").unwrap(),
+        desk.core_pins("o/r", "o/core").unwrap().tags,
         ["v0.5.5", "v0.6.0"]
     );
     // No root manifest (HTTP 404), or a path that is not a file: no pin.
-    assert!(desk.core_pins("o/none", "o/core").unwrap().is_empty());
-    assert!(desk.core_pins("o/dir", "o/core").unwrap().is_empty());
+    assert_eq!(desk.core_pins("o/none", "o/core").unwrap(), Pins::default());
+    assert_eq!(desk.core_pins("o/dir", "o/core").unwrap(), Pins::default());
     for (repo, why) in [
         ("o/bad", "content is not base64"),
         ("o/bin", "content is not UTF-8"),
@@ -960,7 +1152,7 @@ fn the_binary_gives_the_reason_core_pin_and_a_note_for_an_unread_pin() {
     assert!(line.starts_with("full reason=core-pin fp="), "{line}");
     assert!(
         line.trim_end()
-            .ends_with(" core_pin=v0.5.5..v0.6.1 core_back=2 core_cr3_h=0 expedite_blockers=none"),
+            .ends_with(" core_pin=v0.5.5..v0.6.1 core_back=2 core_cr3_h=0 expedite_blockers=none core_pin_ignored=0 untagged=none"),
         "{line}"
     );
     assert_eq!(line.lines().count(), 1);
@@ -972,7 +1164,7 @@ fn the_binary_gives_the_reason_core_pin_and_a_note_for_an_unread_pin() {
     assert!(line.starts_with("quick reason=same fp="), "{line}");
     assert!(
         line.trim_end()
-            .ends_with(" core_pin=unread core_back=0 core_cr3_h=unread expedite_blockers=none"),
+            .ends_with(" core_pin=unread core_back=0 core_cr3_h=unread expedite_blockers=none core_pin_ignored=0 untagged=none"),
         "{line}"
     );
     assert!(

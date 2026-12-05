@@ -11,6 +11,16 @@ use crate::domain::desk::facts::IssueFact;
 use crate::domain::desk::time::epoch;
 use crate::domain::standards::core_reuse::{GRACE_DAYS, release_version};
 
+/// The tags of `core` that the root manifest of a repository pins.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Pins {
+    /// The tags that count.
+    pub tags: Vec<String>,
+    /// The tags of the dependencies that `intentional_old_pins` of `aw.toml`
+    /// names (faberline/aw#825).
+    pub ignored: Vec<String>,
+}
+
 /// The core pin of one repository.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CorePin {

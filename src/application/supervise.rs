@@ -8,6 +8,7 @@ use crate::domain::desk::ports::ReadError;
 use crate::domain::supervise::core_pin::{
     CorePin, Cr3, core_pin, covers, cr3_hours_left, is_repin_issue, names_tag,
 };
+use crate::domain::supervise::untagged::{self, Untagged};
 use crate::domain::supervise::{
     Reason, SuperviseSource, Waiting, decide_all, expedite, may_be_unclaimable,
     names_other_repo_wait, snapshot, unclaimable, unreadable_wait,
@@ -39,6 +40,14 @@ pub struct Check {
     /// The blockers of `expedite` issues that need the label, at most
     /// `expedite::LIMIT` (G94).
     pub expedite_blockers: Vec<u64>,
+    /// The number of `core` tags that `intentional_old_pins` of `aw.toml`
+    /// takes out of the pin (faberline/aw#825).
+    pub core_ignored: usize,
+    /// The release that waits for its tag (G97).
+    pub untagged: Untagged,
+    /// Why `untagged` is `Unread`. The check keeps the result that it has
+    /// without it.
+    pub untagged_note: Option<String>,
 }
 
 /// Issue numbers as the value of a field of the line: `7,9` or `none`.
@@ -57,7 +66,7 @@ impl fmt::Display for Check {
             .map_or("none".to_string(), |m| m.to_string());
         write!(
             f,
-            "{} reason={} fp={} last_fp={} full_age_min={age} {} unclaimable={} unreadable_wait={} core_pin={} core_back={} core_cr3_h={} expedite_blockers={}",
+            "{} reason={} fp={} last_fp={} full_age_min={age} {} unclaimable={} unreadable_wait={} core_pin={} core_back={} core_cr3_h={} expedite_blockers={} core_pin_ignored={} untagged={}",
             if self.quick { "quick" } else { "full" },
             self.reason.word(),
             self.fp,
@@ -68,7 +77,9 @@ impl fmt::Display for Check {
             self.core_pin.word(),
             self.core_pin.back(),
             self.core_cr3.word(),
-            numbers(&self.expedite_blockers)
+            numbers(&self.expedite_blockers),
+            self.core_ignored,
+            self.untagged.word()
         )
     }
 }
@@ -85,17 +96,41 @@ pub fn core_of(repo: &str) -> Option<String> {
     (name != "core").then(|| format!("{owner}/core"))
 }
 
-/// The core pin of `repo`. A repository with no pin does not read the tags
-/// of `core`.
-fn read_core_pin(source: &dyn SuperviseSource, repo: &str) -> Result<CorePin, ReadError> {
+/// The core pin of `repo`, and the number of tags that `aw.toml` takes out of
+/// it. A repository with no pin does not read the tags of `core`.
+fn read_core_pin(source: &dyn SuperviseSource, repo: &str) -> Result<(CorePin, usize), ReadError> {
     let Some(core) = core_of(repo) else {
-        return Ok(CorePin::Current);
+        return Ok((CorePin::Current, 0));
     };
     let pins = source.core_pins(repo, &core)?;
-    if pins.is_empty() {
-        return Ok(CorePin::Current);
+    let ignored = pins.ignored.len();
+    if pins.tags.is_empty() {
+        return Ok((CorePin::Current, ignored));
     }
-    Ok(core_pin(&pins, &source.tags(&core)?))
+    Ok((core_pin(&pins.tags, &source.tags(&core)?), ignored))
+}
+
+/// The release of `repo` that waits for its tag. The `decision` items of
+/// `board_repo` are read only when no open issue of `repo` names the tag.
+fn read_untagged(
+    source: &dyn SuperviseSource,
+    repo: &str,
+    board_repo: &str,
+    facts: &RepoFacts,
+) -> Result<Untagged, ReadError> {
+    let Some(version) = source.manifest_version(repo)? else {
+        return Ok(Untagged::None);
+    };
+    let Some(tag) = untagged::candidate(repo, &version, &source.tags(repo)?) else {
+        return Ok(Untagged::None);
+    };
+    let named = untagged::named_by_issue(facts, &tag)
+        || untagged::named_by_decision(repo, &source.decisions(board_repo)?, &tag);
+    Ok(if named {
+        Untagged::None
+    } else {
+        Untagged::Tag(tag)
+    })
 }
 
 /// An open issue of `repo` names the release `newest`: in its title or body,
@@ -184,9 +219,14 @@ pub fn check(
     unreadable.sort_unstable();
     // A core pin that cannot be read changes nothing: the check keeps its
     // result, and the line says `core_pin=unread`.
-    let (pin, core_note) = match read_core_pin(source, repo) {
-        Ok(pin) => (pin, None),
-        Err(e) => (CorePin::Unread, Some(e)),
+    let (pin, core_ignored, core_note) = match read_core_pin(source, repo) {
+        Ok((pin, ignored)) => (pin, ignored, None),
+        Err(e) => (CorePin::Unread, 0, Some(e)),
+    };
+    // The same for a release that waits for its tag.
+    let (untagged, untagged_note) = match read_untagged(source, repo, board_repo, &facts) {
+        Ok(untagged) => (untagged, None),
+        Err(e) => (Untagged::Unread, Some(e)),
     };
     let needs_issue = match pin.newest() {
         Some(newest) => !core_issue_is_open(source, repo, &facts, newest)?,
@@ -200,6 +240,7 @@ pub fn check(
         unreadable_wait: !unreadable.is_empty(),
         core_pin: needs_issue,
         expedite_blocker: !expedite_blockers.is_empty(),
+        untagged: matches!(untagged, Untagged::Tag(_)),
     };
     let (quick, reason, full_age_min) = decide_all(&snap.fp, board.as_deref(), now, waiting);
     let last_fp = board
@@ -219,5 +260,8 @@ pub fn check(
         core_note,
         core_cr3,
         expedite_blockers,
+        core_ignored,
+        untagged,
+        untagged_note,
     })
 }

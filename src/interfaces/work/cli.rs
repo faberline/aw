@@ -460,8 +460,10 @@ enum DeskCommand {
 /// is the one in the status board and the last full run is under 6 hours old,
 /// else `full` (exit 2) with the reason. An error is exit 1: run in full.
 /// The line also gives the hours to the CR3 deadline of the `core` pin
-/// (`core_cr3_h=`) and the blockers of `expedite` issues that need the label
-/// (`expedite_blockers=`).
+/// (`core_cr3_h=`), the blockers of `expedite` issues that need the label
+/// (`expedite_blockers=`), the old `core` pins that `aw.toml` keeps on purpose
+/// (`core_pin_ignored=`) and a version on `main` that waits for a tag that
+/// nothing names (`untagged=`).
 #[derive(Args, Clone, Debug, Default)]
 pub struct SuperviseTarget {
     /// Required: the only mode today.
@@ -997,6 +999,9 @@ pub fn run_supervise_check(check: &crate::application::supervise::Check) -> Exit
     println!("{check}");
     if let Some(note) = &check.core_note {
         eprintln!("aw: core pin not read, the check keeps its result: {note}");
+    }
+    if let Some(note) = &check.untagged_note {
+        eprintln!("aw: untagged release not read, the check keeps its result: {note}");
     }
     if check.quick { Exit::Ok } else { Exit::Nothing }
 }

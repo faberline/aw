@@ -32,6 +32,7 @@ pub fn check(s: StandardsServices<'_>) -> PortResult<Report> {
             manifests: target.files.manifests()?,
             build_scripts: target.files.build_scripts()?,
             exceptions: target.files.exceptions()?,
+            old_pins: target.files.old_pins()?,
         };
         repos.push(core_reuse::check(&input, &release));
     }

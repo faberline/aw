@@ -11,12 +11,14 @@
 
 pub mod core_pin;
 pub mod expedite;
+pub mod untagged;
 
 use sha2::{Digest, Sha256};
 
 use crate::domain::desk::facts::{CommentFact, IssueFact, RepoFacts};
 use crate::domain::desk::ports::ReadError;
 use crate::domain::desk::time::epoch;
+use crate::domain::supervise::core_pin::Pins;
 use crate::domain::work::issue::{Comment, unanswered_blocked_signal};
 
 /// A full run is due at least this often, whatever the fingerprint says. It
@@ -47,7 +49,14 @@ pub trait SuperviseSource {
     fn tags(&self, repo: &str) -> Result<Vec<String>, ReadError>;
     /// The tags that the root `Cargo.toml` of `repo` pins for a dependency
     /// from the repository `core` (`owner/name`). Empty when there is none.
-    fn core_pins(&self, repo: &str, core: &str) -> Result<Vec<String>, ReadError>;
+    /// `intentional_old_pins` of `aw.toml` moves a tag to `ignored`.
+    fn core_pins(&self, repo: &str, core: &str) -> Result<Pins, ReadError>;
+    /// The version of the root `Cargo.toml` of `repo`; `None` when there is
+    /// no file or no version.
+    fn manifest_version(&self, repo: &str) -> Result<Option<String>, ReadError>;
+    /// Title and body of every issue of `board_repo` with the label
+    /// `decision`, open and closed.
+    fn decisions(&self, board_repo: &str) -> Result<Vec<(String, String)>, ReadError>;
     /// The committer date of the commit that `tag` of `repo` names.
     fn tag_date(&self, repo: &str, tag: &str) -> Result<String, ReadError>;
     /// Did somebody remove `label` from the issue at some time?
@@ -272,6 +281,9 @@ pub enum Reason {
     /// The fingerprint is the same, but an open `expedite` issue waits for an
     /// issue that has no `expedite` (G94).
     ExpediteBlocker,
+    /// The fingerprint is the same, but the version of `main` is newer than
+    /// the newest release tag and nothing names the new tag (G97).
+    UntaggedRelease,
     NoBoard,
     NoMarker,
     Changed,
@@ -287,6 +299,7 @@ impl Reason {
             Reason::UnreadableWait => "unreadable-wait",
             Reason::CorePin => "core-pin",
             Reason::ExpediteBlocker => "expedite-blocker",
+            Reason::UntaggedRelease => "untagged-release",
             Reason::NoBoard => "no-board",
             Reason::NoMarker => "no-marker",
             Reason::Changed => "changed",
@@ -309,6 +322,8 @@ pub struct Waiting {
     pub core_pin: bool,
     /// The blocker of an `expedite` issue has no `expedite` (G94).
     pub expedite_blocker: bool,
+    /// A release waits for its tag and nothing names it (G97).
+    pub untagged: bool,
 }
 
 impl Waiting {
@@ -320,6 +335,7 @@ impl Waiting {
             (self.unreadable_wait, Reason::UnreadableWait),
             (self.core_pin, Reason::CorePin),
             (self.expedite_blocker, Reason::ExpediteBlocker),
+            (self.untagged, Reason::UntaggedRelease),
         ]
         .into_iter()
         .find_map(|(on, reason)| on.then_some(reason))
@@ -638,8 +654,36 @@ mod tests {
             unclaimable,
             unreadable_wait,
             core_pin,
-            expedite_blocker: false,
+            ..Waiting::default()
         }
+    }
+
+    #[test]
+    fn an_untagged_release_is_never_a_quick_exit() {
+        let t0 = epoch("2026-11-22T12:00:00Z").unwrap();
+        let b = Marker {
+            fp: "aa".into(),
+            full: "2026-11-22T12:00:00Z".into(),
+        }
+        .render();
+        let only = Waiting {
+            untagged: true,
+            ..Waiting::default()
+        };
+        assert_eq!(
+            decide_all("aa", Some(&b), t0 + 3600, only),
+            (false, Reason::UntaggedRelease, Some(60))
+        );
+        assert_eq!(Reason::UntaggedRelease.word(), "untagged-release");
+        // Each other reason keeps its place before it.
+        let both = Waiting {
+            expedite_blocker: true,
+            ..only
+        };
+        assert_eq!(
+            decide_all("aa", Some(&b), t0 + 3600, both).1,
+            Reason::ExpediteBlocker
+        );
     }
 
     #[test]

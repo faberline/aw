@@ -5,8 +5,11 @@ use serde_json::Value;
 
 use crate::domain::desk::facts::{CommentFact, RepoFacts};
 use crate::domain::desk::ports::{DeskSource, ReadError};
+use crate::domain::standards::repo::OldPin;
 use crate::domain::supervise::SuperviseSource;
+use crate::domain::supervise::core_pin::Pins;
 use crate::infrastructure::desk::{Api, GhDesk};
+use crate::infrastructure::standards::old_pins;
 
 impl<A: Api> SuperviseSource for GhDesk<A> {
     fn facts(&self, repo: &str) -> Result<RepoFacts, ReadError> {
@@ -65,26 +68,84 @@ impl<A: Api> SuperviseSource for GhDesk<A> {
         }))
     }
 
-    fn core_pins(&self, repo: &str, core: &str) -> Result<Vec<String>, ReadError> {
-        let path = format!("repos/{repo}/contents/Cargo.toml");
-        let file = match self.json(&path) {
-            Ok(file) => file,
-            // A repository with no root manifest pins nothing.
-            Err(e) if e.contains("HTTP 404") => return Ok(Vec::new()),
-            Err(e) => return Err(e),
+    fn core_pins(&self, repo: &str, core: &str) -> Result<Pins, ReadError> {
+        // A repository with no root manifest pins nothing.
+        let Some((path, text)) = file(self, repo, "Cargo.toml")? else {
+            return Ok(Pins::default());
         };
-        let packed: String = file["content"]
-            .as_str()
-            .unwrap_or("")
-            .split_whitespace()
-            .collect();
-        let bytes = base64::engine::general_purpose::STANDARD
-            .decode(packed)
-            .map_err(|_| format!("gh api {path}: content is not base64"))?;
-        let text =
-            String::from_utf8(bytes).map_err(|_| format!("gh api {path}: content is not UTF-8"))?;
-        manifest_core_pins(&text, core).map_err(|e| format!("gh api {path}: {e}"))
+        let read = |on_purpose: &[OldPin]| {
+            manifest_core_pins(&text, core, on_purpose).map_err(|e| format!("gh api {path}: {e}"))
+        };
+        let pins = read(&[])?;
+        // Only a repository with a pin needs its `aw.toml`.
+        if pins.tags.is_empty() {
+            return Ok(pins);
+        }
+        let Some((config, text)) = file(self, repo, "aw.toml")? else {
+            return Ok(pins);
+        };
+        let doc: toml::Table = text
+            .parse()
+            .map_err(|_| format!("gh api {config}: not TOML"))?;
+        read(&old_pins(&doc))
     }
+
+    fn manifest_version(&self, repo: &str) -> Result<Option<String>, ReadError> {
+        let Some((path, text)) = file(self, repo, "Cargo.toml")? else {
+            return Ok(None);
+        };
+        root_version(&text).map_err(|e| format!("gh api {path}: {e}"))
+    }
+
+    fn decisions(&self, board_repo: &str) -> Result<Vec<(String, String)>, ReadError> {
+        let rows = self.rows(&format!(
+            "repos/{board_repo}/issues?state=all&labels=decision"
+        ))?;
+        let text = |r: &Value, key: &str| r[key].as_str().unwrap_or("").to_string();
+        Ok(rows
+            .iter()
+            .map(|r| (text(r, "title"), text(r, "body")))
+            .collect())
+    }
+}
+
+/// A file at the root of the default branch of `repo`: the API path and the
+/// text. `None` when there is no such file.
+fn file<A: Api>(
+    desk: &GhDesk<A>,
+    repo: &str,
+    name: &str,
+) -> Result<Option<(String, String)>, ReadError> {
+    let path = format!("repos/{repo}/contents/{name}");
+    let file = match desk.json(&path) {
+        Ok(file) => file,
+        Err(e) if e.contains("HTTP 404") => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let packed: String = file["content"]
+        .as_str()
+        .unwrap_or("")
+        .split_whitespace()
+        .collect();
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(packed)
+        .map_err(|_| format!("gh api {path}: content is not base64"))?;
+    let text =
+        String::from_utf8(bytes).map_err(|_| format!("gh api {path}: content is not UTF-8"))?;
+    Ok(Some((path, text)))
+}
+
+/// The version of a root manifest: `[package]`, else `[workspace.package]`.
+pub fn root_version(text: &str) -> Result<Option<String>, String> {
+    let doc: toml::Table = text.parse().map_err(|_| "not TOML".to_string())?;
+    let of = |table: Option<&toml::Value>| {
+        table
+            .and_then(|t| t.get("version"))
+            .and_then(toml::Value::as_str)
+            .map(str::to_string)
+    };
+    let workspace = doc.get("workspace").and_then(|w| w.get("package"));
+    Ok(of(doc.get("package")).or_else(|| of(workspace)))
 }
 
 /// The repository `owner/name` in `github.com[:/]<owner>/<name>[.git][/]`.
@@ -96,28 +157,38 @@ fn github_repo(git: &str) -> Option<&str> {
 
 /// Each tag that a manifest pins for a dependency with the git source `core`
 /// (`owner/name`), each tag one time, sorted. A dependency of `core` by
-/// branch, by rev or with no tag is a CR1 finding and is not listed.
-pub fn manifest_core_pins(text: &str, core: &str) -> Result<Vec<String>, String> {
-    fn walk(value: &Value, core: &str, out: &mut Vec<String>) {
+/// branch, by rev or with no tag is a CR1 finding and is not listed. The tag
+/// of a dependency that a valid entry of `on_purpose` names goes to
+/// `Pins::ignored`.
+pub fn manifest_core_pins(text: &str, core: &str, on_purpose: &[OldPin]) -> Result<Pins, String> {
+    fn walk(name: &str, value: &Value, core: &str, on_purpose: &[OldPin], out: &mut Pins) {
         let Value::Object(table) = value else {
             return;
         };
         let git = table.get("git").and_then(Value::as_str);
         if git.and_then(github_repo) == Some(core) {
             if let Some(tag) = table.get("tag").and_then(Value::as_str) {
-                out.push(tag.to_string());
+                let named = on_purpose.iter().any(|p| p.valid() && p.name == name);
+                let list = if named {
+                    &mut out.ignored
+                } else {
+                    &mut out.tags
+                };
+                list.push(tag.to_string());
             }
             return;
         }
-        for child in table.values() {
-            walk(child, core, out);
+        for (key, child) in table {
+            walk(key, child, core, on_purpose, out);
         }
     }
     let doc: toml::Table = text.parse().map_err(|_| "not TOML".to_string())?;
     let doc = serde_json::to_value(doc).map_err(|_| "not TOML".to_string())?;
-    let mut out = Vec::new();
-    walk(&doc, core, &mut out);
-    out.sort();
-    out.dedup();
+    let mut out = Pins::default();
+    walk("", &doc, core, on_purpose, &mut out);
+    for list in [&mut out.tags, &mut out.ignored] {
+        list.sort();
+        list.dedup();
+    }
     Ok(out)
 }

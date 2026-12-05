@@ -83,7 +83,7 @@ first line is `Waits for: none` also sets the `Waits for:` line of the issue
 body to `Waits for: none` (it adds no line to a body that has none).
 
 `aw supervise --check --repo <owner/name>` (0.7.80) writes nothing and prints
-one line: `quick ...` (exit 0) or `full reason=<no-board|no-marker|changed|stale|red|unclaimable|unreadable-wait|core-pin|expedite-blocker>`
+one line: `quick ...` (exit 0) or `full reason=<no-board|no-marker|changed|stale|red|unclaimable|unreadable-wait|core-pin|expedite-blocker|untagged-release>`
 (exit 2); exit 1 is an error. It reads one repository through REST and hashes
 what the supervisor acts on: main and its workflows, the stage and blocked
 counts, the `decision`, `pipeline` and `needs-human` issues, the closed blockers
@@ -127,6 +127,19 @@ issues of the repository with a stage label and no `expedite` that a
 `expedite` nobody removed. The check reads the events of those candidates only,
 and an events read that fails is an error. With one or more, the same hash gives
 `full reason=expedite-blocker` (supervisor rule G94).
+The line then has `core_pin_ignored=<n>`: the old `core` pins that `aw.toml`
+lists in `[standards.core_reuse] intentional_old_pins`
+([core reuse](docs/standards/core-reuse.md)). They are not part of `core_pin=`
+or `core_cr3_h=`. The line ends with `untagged=<tag>`, `untagged=none` or
+`untagged=unread`. A tag means that the version in the root `Cargo.toml` of the
+default branch is newer than the newest release tag (`vX.Y.Z` or
+`<name>@X.Y.Z`), that no open issue of the repository names the new tag, and
+that no `decision(<name>)` issue of the board repository, open or closed, names
+it. With a tag, the same hash gives `full reason=untagged-release` (supervisor
+rule G97). A repository with no release tag gives `none`. When the version, the
+tags or the `decision` issues cannot be read, the line says `untagged=unread`,
+the check keeps its result, and stderr has one line
+`aw: untagged release not read, the check keeps its result: <cause>`.
 
 Since 0.7.83 a comment with the marker `<!-- aw:sent-back -->`, newer than the
 newest signal, sends an issue back to the stage of its label, as a `desk:`
