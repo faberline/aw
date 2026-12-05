@@ -149,6 +149,18 @@ its `aw.toml`; the line then says `untagged=off`. When the version, the tags,
 `untagged=unread`, the check keeps its result, and stderr has one line
 `aw: untagged release not read, the check keeps its result: <cause>`. A core pin
 on a release candidate has no CR3 grace: the line says `core_cr3_h=0`.
+Since 0.7.92 the line ends with `unlabelled_new=<issue numbers>`,
+`unlabelled_new=none` or `unlabelled_new=unread`: at most 10 open issues of the
+repository that a worker run opened less than 24 hours ago and that have no
+`stage:*`, `agent:*`, `blocked`, `status`, `decision`, `pipeline` or
+`needs-human` label. A worker run is shown by a last body line that is the
+Claude Code footer, or by a line that starts with `Tracks` and names another
+issue of the repository. A `release readiness` or `release: publish` issue, a
+split parent and a number in a board line `<!-- aw:unlabelled held=<n>,<n> -->`
+do not count. With one or more, the same hash gives `full reason=unlabelled-new`
+(supervisor rule G99). The check reads the creation times only when there is a
+candidate. When they cannot be read, the check keeps the result that it has
+without them, and stderr has one line `aw: new unlabelled issues not read: <cause>`.
 
 Since 0.7.83 a comment with the marker `<!-- aw:sent-back -->`, newer than the
 newest signal, sends an issue back to the stage of its label, as a `desk:`

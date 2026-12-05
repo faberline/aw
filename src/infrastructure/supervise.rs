@@ -61,6 +61,22 @@ impl<A: Api> SuperviseSource for GhDesk<A> {
             .ok_or_else(|| format!("gh api {path}: no committer date"))
     }
 
+    fn newest_issues(&self, repo: &str) -> Result<Vec<(u64, String)>, ReadError> {
+        let path =
+            format!("repos/{repo}/issues?state=open&sort=created&direction=desc&per_page=100");
+        let rows = self.json(&path)?;
+        let rows = rows
+            .as_array()
+            .ok_or_else(|| format!("gh api {path}: not a list"))?;
+        Ok(rows
+            .iter()
+            .filter_map(|r| {
+                let at = r["created_at"].as_str()?;
+                Some((r["number"].as_u64()?, at.to_string()))
+            })
+            .collect())
+    }
+
     fn was_unlabeled(&self, repo: &str, number: u64, label: &str) -> Result<bool, ReadError> {
         let rows = self.list(&format!("repos/{repo}/issues/{number}/events"))?;
         Ok(rows.iter().any(|e| {

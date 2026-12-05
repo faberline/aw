@@ -8,13 +8,13 @@ user-invocable: true
 
 ## Quick exit
 
-Do this before you read the rest of this file. It needs `aw` 0.7.80 or newer. `aw` 0.7.83 or newer never says `quick` while a workflow of `main` is red. `aw` 0.7.84 or newer never says `quick` while an issue is unclaimable (G87). `aw` 0.7.85 or newer never says `quick` while an issue has an unreadable wait (G89). `aw` 0.7.90 or newer never says `quick` while `<target>` pins a `core` release that is not the newest one and no open issue names the newest one (G49). `aw` 0.7.91 or newer never says `quick` while an issue that an `expedite` issue waits for needs `expedite` (G94), or while a merged release waits for a tag that nothing names (G97). With an older `aw`, or when `aw supervise` is an unknown command, skip it and run in full.
+Do this before you read the rest of this file. It needs `aw` 0.7.80 or newer. `aw` 0.7.83 or newer never says `quick` while a workflow of `main` is red. `aw` 0.7.84 or newer never says `quick` while an issue is unclaimable (G87). `aw` 0.7.85 or newer never says `quick` while an issue has an unreadable wait (G89). `aw` 0.7.90 or newer never says `quick` while `<target>` pins a `core` release that is not the newest one and no open issue names the newest one (G49). `aw` 0.7.91 or newer never says `quick` while an issue that an `expedite` issue waits for needs `expedite` (G94), or while a merged release waits for a tag that nothing names (G97). `aw` 0.7.92 or newer never says `quick` while an issue that a worker run opened less than 24 hours ago has no stage label (G99). With an older `aw`, or when `aw supervise` is an unknown command, skip it and run in full.
 
 1. Run `aw supervise --check --repo <owner>/<repo>` (from the routine prompt). It reads through REST and writes nothing. Exit 0 is `quick`, exit 2 is `full`, exit 1 is an error.
 2. `quick`: the state fingerprint is the one in the board and the last full run is under 6 hours old. Do only this, then stop and do not read the rest of this file:
    - Read the body of the board `status(<repo>)` (step 10). Replace the time after `更新：` with `date -u` of this run. Change nothing else, the marker line included. PATCH the body from a file (G22, G26).
    - Final answer, one line: `快速結束：沒有變化（<fp>）`.
-3. `full`, an error, or no marker in the board: run the whole skill. The first line starts with `full reason=` and gives the reason: `no-board`, `no-marker`, `changed`, `stale`, `red`, `unclaimable`, `unreadable-wait`, `core-pin`, `expedite-blocker` or `untagged-release`.
+3. `full`, an error, or no marker in the board: run the whole skill. The first line starts with `full reason=` and gives the reason: `no-board`, `no-marker`, `changed`, `stale`, `red`, `unclaimable`, `unreadable-wait`, `core-pin`, `expedite-blocker`, `untagged-release` or `unlabelled-new`.
    `full reason=red` means: the fingerprint is the one in the board, but the newest run of a workflow of `main` failed. A red `main` has work that only time brings, for example the rerun of G15 after the one-hour hold, so the run is full each time until `main` is green (faberline/aw#793).
    `full reason=unclaimable` means: the fingerprint is the one in the board, but no run can claim an issue. Since `aw` 0.7.84 the line ends with `unclaimable=<issue numbers>` or `unclaimable=none`. Use G87 (below) for each number, also when the reason is another one.
    `full reason=unreadable-wait` means: the fingerprint is the one in the board, but an issue has a `Waits for:` line that names another repository and no target is open. Since `aw` 0.7.85 the line has `unreadable_wait=<issue numbers>` or `unreadable_wait=none` after `unclaimable=`. Use G89 (below) for each number, also when the reason is another one.
@@ -22,9 +22,10 @@ Do this before you read the rest of this file. It needs `aw` 0.7.80 or newer. `a
    Since `aw` 0.7.91 the line then has `core_cr3_h=<hours>`: the whole hours to the CR3 deadline of a pin one release back (a negative number is past). `0` is also the value for a pin two or more releases back, which has no grace. `none` means no old pin. `unread` means that `aw` could not read the pin or the commit date of the newest release. G49 step 5 uses this value. It gives no reason of its own.
    `full reason=expedite-blocker` means: the fingerprint is the one in the board, but an open `expedite` issue waits for an issue that has no `expedite`. Since `aw` 0.7.91 the line ends with `expedite_blockers=<issue numbers>` or `expedite_blockers=none`, at most 5 numbers. `expedite_blockers=unread` means that the events of a candidate could not be read: the check keeps its result, and stderr has one line `aw: expedite blockers not read`. Use G94 (below) for each number, also when the reason is another one. The reason comes again in each run until each number has `expedite` or leaves the list.
    `full reason=untagged-release` means: the fingerprint is the one in the board, but the version in the root `Cargo.toml` of the default branch is newer than the newest release tag, and no open issue and no `decision(<repo>)` issue names the new tag. Since `aw` 0.7.91 the line ends with `core_pin_ignored=<n> untagged=<tag>`: `<n>` is the number of old `core` pins that `aw.toml` keeps on purpose (G49), and `untagged=` is the tag that nothing names, `none`, `off` (`aw.toml` turns the check off), or `unread`. With `unread` the check keeps its result, and stderr has one line `aw: untagged release not read`. Use G97 (below) when the value is a tag, also when the reason is another one. The check gives this reason only when the `ci` run of the newest commit of the default branch ended with success. The reason comes again in each run until an issue or a `decision` item names the tag, or the board holds it with the G97 marker.
+   `full reason=unlabelled-new` means: a new issue of a worker run has no `stage:*` label (G99). Since `aw` 0.7.92 the line ends with `unlabelled_new=<issue numbers>` (at most 10) or `unlabelled_new=none`. With `unlabelled_new=unread` the creation times could not be read: the check keeps its result, and stderr has one line `aw: new unlabelled issues not read`. Use G99 (below) for each number, also when the reason is another one.
 4. At the end of a full run, after your last write, run the check again and write its `fp` in the board (step 10) as `<!-- aw:supervise fp=<fp> full=<UTC time> -->`, with `date -u +%Y-%m-%dT%H:%M:%SZ`. The second run counts your own writes. If the second check fails, write no marker: the next run is a full run.
 
-The fingerprint covers: the main commit and the result of its workflows (G28), the count of `stage:spec`, `stage:tdd` and `stage:review` issues, `blocked` issues with their update times and their closed blockers (G10, G53), `decision`, `pipeline` and `needs-human` issues with their update times (G21, G54), queued and running runs, and open pull requests with their update time, merge state and failed checks. The UTC day changes at 04:00 (a full run each day, for G47). The blockers of `expedite` issues are not in the fingerprint either: the check reads them in each run. The core pin is not in the fingerprint: the check reads it in each run, and an open issue that names the newest `core` release stops the reason `core-pin` (the title or the body of an issue whose title has the word `core`, or a comment on an issue whose title has `re-pin core`). The untagged release is not in the fingerprint: the check reads it in each run, and an open issue or a `decision(<repo>)` issue that names the tag, the G97 marker of the board or `aw.toml` stops the reason `untagged-release`. The fingerprint cannot see: a time-based item (stuck stage, quiet routine, slow queue), a comment on an issue that has no control label, and the check of a pull request that stays green. A full run at least every 6 hours covers them.
+The fingerprint covers: the main commit and the result of its workflows (G28), the count of `stage:spec`, `stage:tdd` and `stage:review` issues, `blocked` issues with their update times and their closed blockers (G10, G53), `decision`, `pipeline` and `needs-human` issues with their update times (G21, G54), queued and running runs, and open pull requests with their update time, merge state and failed checks. The UTC day changes at 04:00 (a full run each day, for G47). The blockers of `expedite` issues are not in the fingerprint either: the check reads them in each run. The core pin is not in the fingerprint: the check reads it in each run, and an open issue that names the newest `core` release stops the reason `core-pin` (the title or the body of an issue whose title has the word `core`, or a comment on an issue whose title has `re-pin core`). The untagged release is not in the fingerprint: the check reads it in each run, and an open issue or a `decision(<repo>)` issue that names the tag, the G97 marker of the board or `aw.toml` stops the reason `untagged-release`. The check reads the new unlabelled issues in each run; the G99 marker of the board stops `unlabelled-new` for its numbers. The fingerprint cannot see: a time-based item (stuck stage, quiet routine, slow queue), a comment on an issue that has no control label, and the check of a pull request that stays green. A full run at least every 6 hours covers them.
 
 The supervisor watches the pipeline of one repository.
 The routine prompt gives the repository as `<owner>/<repo>`.
@@ -120,6 +121,8 @@ Another exception: the second part of G86 (below, "A cancelled check on the newe
 The routine prompt must list these G86 writes with the word `cancelled`; without them, that part of G86 does not run, and the item goes to the desk.
 Another exception: G94 (below) lets you add `expedite` to an open issue of `<target>` that an open `expedite` issue of `<target>` waits for.
 The routine prompt must list the G94 label write; without it, G94 does not run, and the label change goes to the desk.
+Another exception: G99 (below) lets you add `stage:spec`, `agent:claude` and, when the issue has no priority, the priority label of its parent to a new open issue that a worker run opened.
+The routine prompt must list the G99 label writes; without them, G99 does not run, and the label change goes to the desk.
 G95 (a yanked crate version) adds no write: it opens one issue in `<target>` and labels it under G85, and it opens or updates one `pipeline(yanked)` issue in faberline/aw.
 G97 (a merged release preparation with no tag) adds no write: it opens one `decision(<repo>)` issue of type `需要使用者`.
 Another exception: G98 (below) lets you add `stage:spec`, `agent:claude`, `p1` and, when a waiting issue has `expedite`, `expedite` to the one release issue that you open for a merged fix that an issue of another repository waits for.
@@ -237,6 +240,7 @@ Look only at these:
 - ar. In a full run: issues whose newest review signal is `failed` for a required check and that have a newer tdd `ready` signal (G96, below).
 - as. In a full run, and in each run whose check line has an `untagged=` value that is not `none`: a version on the default branch that is newer than the newest tag and that nothing names (G97, below).
 - at. In a full run: fixes merged after the newest tag that an `expedite` or `p1` issue of another repository waits for (G98, below).
+- au. In a full run, and in each run whose check line has an `unlabelled_new=` value that is not `none`: open issues with no `stage:*` label that a worker run opened less than 24 hours ago (G99, below).
 
 ### 5. Find root causes before you act
 
@@ -447,6 +451,7 @@ Write it in Traditional Chinese (Taiwan):
 - `## 封鎖檢查` (G53): `檢查 <N> 個 blocked issue；解除或改指 <M> 個：#a, #b`, and the time of the sweep. Write the issue numbers that need a decision, one line each.
 - The marker line of the quick exit, directly under `更新：`.
 - The `aw:untagged` marker of G97, on its own line, while its issue is open.
+- The `aw:unlabelled` marker of G99, on its own line, while a number in it is open and less than 24 hours old.
 - `## 已解除但沒人接手`.
 - `## 排隊太久` (G34): each issue with a `stage:*` label, without `blocked`, not touched for more than 2 hours, one line each. Write `none` when there are none.
 - `## 這一輪做了什麼`.
@@ -852,7 +857,7 @@ Do not open a `decision` issue for this.
 This rule has limits:
 
 - It applies only to an issue that this run created for a red `main`.
-- Do not add or change a `stage:*`, `agent:*` or `expedite` label on any other issue. G21, G41, G49, G54, G76, G80, G83, G85, G86, G87, G90, G91, G92, G93, G94, G96 and G98 are the only other label changes.
+- Do not add or change a `stage:*`, `agent:*` or `expedite` label on any other issue. G21, G41, G49, G54, G76, G80, G83, G85, G86, G87, G90, G91, G92, G93, G94, G96, G98 and G99 are the only other label changes.
 - When the fix needs a choice between two options, open a `decision` issue as before (step 5).
 
 #### A release blocker (expedite by decision)
@@ -1633,7 +1638,7 @@ This rule adds no write: the comment is a normal comment, and the label and body
 
 ### An old aw pin in the workflows (G67)
 
-A repository installs `aw` at a fixed commit in its workflows. A fix on aw `main` does not reach a repository with an old pin. G35 and G39 find an old pin only after a job fails. This rule finds it before (evidence, 2026-11-27: `ci.yml` of faberline/sift installed aw 0.7.38 and faberline/tape installed aw 0.7.34, while aw `main` was 0.7.80. The CR3 grace window came in aw 0.7.47 (faberline/aw#591). After the core tag `v0.5.3`, the required check `aw standards check` failed on every pull request of the two repositories: faberline/sift#419, faberline/tape#252. No rule had read the pins).
+A repository installs `aw` at a fixed commit in its workflows. A fix on aw `main` does not reach a repository with an old pin. G35 and G39 find an old pin only after a job fails. This rule finds it before (evidence, 2026-11-27: faberline/aw#591).
 
 Use this rule in each full run, not in a quick run:
 
@@ -1660,7 +1665,7 @@ The routine prompt must list the G67 label writes; without them, open the issue 
 ### A file of a public repository that the spec cannot read (G68)
 
 A spec run can report `blocked` because it cannot read a file of another repository: the routine has no access to that repository, or the session blocks the request.
-This is not always a question for the owner (evidence, 2026-11-27: faberline/aw#750. The spec of faberline/core#669 needed one file of faberline/lumen. The supervisor wrote the item as `類型：需要使用者`. The desk decided it: lumen is public, so the desk gave the commit, the path and the SHA-256 of the file in a `desk:` comment, and the tdd run copies the file as a fixture).
+This is not always a question for the owner (evidence, 2026-11-27: faberline/aw#750).
 
 Use this rule when all of these are true. Read each one in this pass (G14, G19):
 
@@ -1686,7 +1691,7 @@ This rule adds no write. The routine prompt needs no new line.
 ### An acceptance criterion of the desk whose premise is false (G69)
 
 "Keep the acceptance as written" (G54) says that an option that changes an acceptance criterion is `類型：需要使用者`. The reason is that the issue text is the acceptance that the owner accepted.
-That reason does not hold for a criterion that the desk wrote and that the owner did not confirm (evidence, 2026-11-28: faberline/aw#752. The desk wrote criterion 2 of faberline/sift#415 before the cause was known. The spec proved that the premise of the criterion was false. The supervisor wrote the item as `類型：需要使用者`. The desk restated the criterion, and no test became weaker. The product question of the same issue, a new public field, stayed with the owner).
+That reason does not hold for a criterion that the desk wrote and that the owner did not confirm (evidence, 2026-11-28: faberline/aw#752).
 
 Use this rule when all of these are true:
 
@@ -1711,7 +1716,7 @@ This rule adds no write. The routine prompt needs no new line.
 ### An expected string after an intended upstream signature change (G70)
 
 A test in `<target>` can compare a text with the public signature of an upstream package. When the upstream release changes that signature on purpose, the test fails, and the fix changes the expected text.
-G45 says that a weaker test needs the owner. A change of one expected string to the new correct value does not make the test weaker (evidence, 2026-11-28: faberline/aw#753. core `v0.5.4` changed a TypeScript signature on purpose (faberline/core#597 and #608). The test of faberline/defer#311 changed one expected string from `adminBackup()` to `adminBackup(options?: CallOptions)`. The supervisor wrote the item as `類型：需要使用者`. The desk decided it with five limits).
+G45 says that a weaker test needs the owner. A change of one expected string to the new correct value does not make the test weaker (evidence, 2026-11-28: faberline/aw#753).
 
 Use this rule when all of these are true. Write `shown: <link>` or `not shown: <what is missing>` for each one:
 
@@ -1734,7 +1739,7 @@ This rule adds no write. The routine prompt needs no new line.
 
 ### An empty queue is not `正常` (G71)
 
-A repository can have no open issue in any stage. The routines then have nothing to do. This does not mean that the product is done (evidence, 2026-11-28: faberline/aw#756. faberline/keep had no open issue for three patrols, and faberline/defer for one. Their boards said `總結：正常` and `沒有其他寫入`. Both had finished milestones on `main`, an old version in `Cargo.toml`, and no release of that work. The desk opened the next work by hand: faberline/keep#278 and faberline/defer#316).
+A repository can have no open issue in any stage. The routines then have nothing to do. This does not mean that the product is done (evidence, 2026-11-28: faberline/aw#756).
 
 The queue is empty when no open issue of `<target>` has the label `stage:spec`, `stage:tdd` or `stage:review`. Count the issues with `blocked` too.
 When each open stage issue has `blocked`, the queue is not empty: the cause is the block. Follow G10 and G53, and do not use this rule. There is one exception.
@@ -1795,7 +1800,7 @@ The routine prompt must list the G72 label writes. Without them, G72 only report
 
 ### `main` is green only on a finished run (G73)
 
-A supervisor can say that `main` is green while the `ci` run of the newest commit is still running. That run can then fail (evidence, 2026-11-28: the defer supervisor closed the release readiness check faberline/defer#316 with "nine points met on main `ef32dce`", and opened the paid-run decision faberline/aw#762 at 12:16 UTC. The `ci` run of `ef32dce` on `main` was still in progress. It failed at 12:22 UTC, in the step `test: perf`).
+A supervisor can say that `main` is green while the `ci` run of the newest commit is still running. That run can then fail (evidence, 2026-11-28: faberline/defer#316).
 
 Use this rule before each claim that `main` is green: a point of a release readiness check, a release path, an empty-queue report (G71), and a `decision` item that asks for a paid run or a tag.
 
@@ -1833,7 +1838,7 @@ This rule adds no write. The routine prompt needs no new line.
 
 ### Two free checks before a release decision (G75)
 
-A `decision` item that asks the owner for a paid acceptance run or a release tag says that the release is ready. Two facts that cost nothing to read were false when the owner approved, and each one stopped the release after the approval (evidence, 2026-11-28 and 2026-11-29: faberline/aw#762 and faberline/defer#321. `Cargo.toml` of defer was `0.4.13` and the tag `defer@0.4.13` existed, so the candidate workflow refused the next version. faberline/aw#770 and faberline/keep#285: `gke-acceptance.yml` of keep checked out the aw scripts at `9a304b5` of 2026-11-12, where `pools.yaml` gave `keep-server` 1 node and not 3; the workflow had no run on record; and no document named the command that makes the release receipt).
+A `decision` item that asks the owner for a paid acceptance run or a release tag says that the release is ready. Two facts that cost nothing to read were false when the owner approved, and each one stopped the release after the approval (evidence, 2026-11-28 and 2026-11-29: faberline/aw#762).
 
 Use this rule after G73 says that `main` is green, and before you open or update a `decision(<repo>)` item for a paid step or a tag of a release (G71 step 5, and each other path to such an item). Read all facts on the newest commit of the default branch, in this pass (G14).
 
@@ -1907,7 +1912,7 @@ The routine prompt must list the G77 write. Without it, G77 does not run: send t
 
 ### A merged fix of a user report that no release holds (G78)
 
-A user who installs a released version reports a defect. The pipeline merges the fix and closes the report. No release holds the fix, and no open issue asks for one, so the reporter still installs the old version (evidence, 2026-11-29: faberline/aw#773. Outside users opened ten reports in faberline/sift, five in faberline/tape and two in faberline/lumen from 2026-11-23 to 2026-11-28. The fixes were merged. The newest tags were `sift@0.1.1`, `tape@0.5.0` of 2026-09-03 and `lumen@0.6.2` of 2026-10-20. No rule saw this: G71 opens a release readiness issue only for an empty queue. The desk opened the three release issues by hand).
+A user who installs a released version reports a defect. The pipeline merges the fix and closes the report. No release holds the fix, and no open issue asks for one, so the reporter still installs the old version (evidence, 2026-11-29: faberline/aw#773).
 
 A user report is an issue of `<target>` whose author is a person from outside: `user.type` is `User`, and `author_association` is not `OWNER`, `MEMBER` or `COLLABORATOR`. Such an issue usually has the label `expedite`, but the label is not necessary.
 
@@ -1993,7 +1998,7 @@ When the newest aw signal of an issue of `<target>` is such a signal, and G79 do
 
 ### The children of an `expedite` parent keep `expedite` (G80)
 
-A split gives each child the priority label of the parent. Before aw 0.7.82 it did not give the label `expedite`. The children of an `expedite` parent then waited in the normal claim order, while the parent had the place of an urgent issue (evidence, 2026-11-29: faberline/aw#779. faberline/core#704 had `p1` and `expedite`: it made `main` of tape red and held the release of the fixes of user reports. The spec run split it into faberline/core#705, #706 and #707. The children got `p1` and not `expedite`. The desk added `expedite` by hand).
+A split gives each child the priority label of the parent. Before aw 0.7.82 it did not give the label `expedite`. The children of an `expedite` parent then waited in the normal claim order, while the parent had the place of an urgent issue (evidence, 2026-11-29: faberline/aw#779).
 
 Since aw 0.7.82 `aw report split` gives `expedite` to each child of a parent that has it. The children of G54 get it in the same way (`special-desk-decisions.md`, "Allowed writes").
 
@@ -2016,7 +2021,7 @@ The routine prompt must list the G80 label write. Without it, G80 does not run: 
 
 ### A coverage answer that keeps the acceptance (G81)
 
-A tdd run can report `blocked` because some lines do not reach the coverage that the acceptance names. The supervisor often has an answer that keeps the acceptance, costs nothing and needs only two writes: remove `blocked`, and post one comment. That answer is not a question for the desk (evidence, 2026-11-30: faberline/aw#781. The kit supervisor sent faberline/aw#780 for faberline/kit#397 to the desk. The recommended option changed one `map_err` to an `expect` in a private function and kept the acceptance. The issue waited for the next desk patrol. faberline/aw#782: the supervisor did not execute the next answer, because it had not verified a measuring command).
+A tdd run can report `blocked` because some lines do not reach the coverage that the acceptance names. The supervisor often has an answer that keeps the acceptance, costs nothing and needs only two writes: remove `blocked`, and post one comment. That answer is not a question for the desk (evidence, 2026-11-30: faberline/aw#781).
 
 Use this rule for an open issue of `<target>` with `stage:tdd` and `blocked` when its newest aw signal is a tdd `blocked` signal that says that lines cannot reach the coverage of the acceptance, and the recommended option (the one of the signal, or your own after step 7) passes all of these checks:
 
@@ -2037,7 +2042,7 @@ This rule adds no write: the writes are G54 writes.
 
 ### A download that the network rules of the routine refuse (G82)
 
-A tdd run can report `blocked` because the network rules of the routine environment refuse one download, for example HTTP 403 for a reference program, while `ci` downloads the same file with no problem. A change of the network rules is not the answer: `ci` can run the tests that need the file (evidence, 2026-11-30: faberline/aw#783. The tdd runs of faberline/rsqlite#80 and faberline/rsqlite#82 could not get `sqlite-amalgamation-3540100.zip` from `www.sqlite.org` (HTTP 403). The `ci` run of `main` got it. The supervisor counted a second tool refusal under G58 and asked for a network change).
+A tdd run can report `blocked` because the network rules of the routine environment refuse one download, for example HTTP 403 for a reference program, while `ci` downloads the same file with no problem. A change of the network rules is not the answer: `ci` can run the tests that need the file (evidence, 2026-11-30: faberline/aw#783).
 
 Use this rule for an open issue of `<target>` with `stage:tdd` and `blocked` when all of these are true. Read each one in this pass (G14):
 
@@ -2093,7 +2098,7 @@ The routine prompt must list the G83 label writes and the G83 pull request close
 
 `aw claim` gives a tdd run the head branch of the open pull request of the issue. With no open pull request, it gives `<agent>/issue-<n>` (`src/application/work/claim.rs`, `branch_for`). A pull request is for the issue when its head ends with `/issue-<n>` (with or without `-r<k>`), or when the first line of its body is `Closes #<n>` (`src/domain/work/pull_request.rs`, `is_for`). The tdd run never switches the branch itself (`aw-worker`, tdd).
 
-So a decision "continue on branch X" does not work alone: the claim gives the other branch, and the tdd run reports `blocked` again (evidence, 2026-11-30: faberline/aw#787. The desk decided in faberline/aw#782 "continue on `claude/issue-397-r2` and open the pull request" for faberline/kit#397. `aw claim` gave `claude/issue-397`, the head of the closed pull request faberline/kit#417. The two branches had different histories, so the tdd run reported `blocked`).
+So a decision "continue on branch X" does not work alone: the claim gives the other branch, and the tdd run reports `blocked` again (evidence, 2026-11-30: faberline/aw#787).
 
 When an item that you write, or a desk answer that you execute, names a branch X for the tdd work of issue `<n>`:
 
@@ -2111,13 +2116,13 @@ This rule adds no write.
 
 ### An open issue that no routine claims (G85)
 
-An issue with no `stage:*` and no `agent:*` label is claimed by no routine. The triage of `aw-worker` (planning, step 3) runs only in some spec runs. An issue that the supervisor opens with no labels can then wait for the desk (evidence, 2026-11-30: faberline/aw#788. The keep supervisor opened faberline/keep#293 for a failed scheduled perf gate, with no labels. It wrote a `中控可決定` item with the recommended option "add `stage:spec`, `agent:claude` and `p1`", and did not execute it: G54 allowed only the `blocked` and `stage:*` labels, and G36 kept each priority label for the desk. The desk added the labels).
+An issue with no `stage:*` and no `agent:*` label is claimed by no routine. The triage of `aw-worker` (planning, step 3) runs only in some spec runs. An issue that the supervisor opens with no labels can then wait for the desk (evidence, 2026-11-30: faberline/aw#788).
 
 Use this rule for an open issue of `<target>` when all of these are true. Read each one in this pass (G19, G24):
 
 1. It is not a pull request. It has no `stage:*` label, no `agent:*` label and no `blocked` label.
 2. It has no open sub-issue (`gh api repos/<target>/issues/<n>/sub_issues`), no open issue has `aw:child parent=<n>`, and it is not a parent of G13.
-3. This supervisor opened it (step 5, G43, G44 or another rule that opens an issue), or it is older than 24 hours (`created_at`, compared with `date -u`).
+3. This supervisor opened it (step 5, G43, G44 or another rule that opens an issue), or it is older than 24 hours (`created_at`, compared with `date -u`). A younger issue that a worker run opened does not wait for this age: use G99.
 4. Its text asks no person for a decision of product direction, a payment, a tag or a release. It is not a `release readiness` or a `release: publish` issue (G71 and G78 label those), and not a `status` or `decision` issue.
 5. No `desk:` comment on it says to leave it without labels.
 
@@ -2134,7 +2139,7 @@ The routine prompt must list the G85 label writes. Without them, G85 does not ru
 
 ### A review pull request that is behind, with a failed check that `main` fixed (G86)
 
-A pull request of a `stage:review` issue can be behind the default branch and have a failed check whose cause a later commit of the default branch fixed. `aw` does not update such a branch: its review queue passes over a pull request with a failed check, because a new CI run for a known failure costs money. Then no run starts the checks again, and the issue waits (evidence, 2026-12-01: faberline/aw#796. Pull request 266 of faberline/tape, for faberline/tape#215 with `p1` and `expedite`, had a failed `test: cargo deny` for RUSTSEC-2026-0620. Pull request 268 fixed the advisory on `main` five hours after the head of pull request 266. The pull request stayed behind for more than 7 hours, until the desk asked a session to update the branch).
+A pull request of a `stage:review` issue can be behind the default branch and have a failed check whose cause a later commit of the default branch fixed. `aw` does not update such a branch: its review queue passes over a pull request with a failed check, because a new CI run for a known failure costs money. Then no run starts the checks again, and the issue waits (evidence, 2026-12-01: faberline/aw#796).
 
 Use this rule for an open issue of `<target>` with `stage:review` and without `blocked` when all of these are true. Read each one in this pass (G14, G19):
 
@@ -2215,7 +2220,7 @@ The routine prompt must list the G87 label write (add `blocked`). Without it, po
 ### An acceptance conflict that a split wrote (G88)
 
 "Keep the acceptance as written" (G54) says that an option that makes an acceptance criterion smaller is `類型：需要使用者`. The reason is that the issue text is the acceptance that the owner accepted.
-That reason does not hold for criteria that a spec split wrote on a child issue. The owner and the desk did not write them (evidence, 2026-12-01: faberline/aw#801. faberline/aw#800 was the decision for faberline/core#726. Two acceptance criteria of that child were in conflict for the legacy output. The spec split of faberline/core#722 wrote them. One option kept every existing test and the fixed-byte contract. The supervisor wrote the item as `類型：需要使用者`, because no option kept each criterion. The desk decided option A in one step. It cost no money and changed no product direction).
+That reason does not hold for criteria that a spec split wrote on a child issue. The owner and the desk did not write them (evidence, 2026-12-01: faberline/aw#801).
 
 The item is `類型：中控可決定`, and its `decision` issue gets no `needs-human` for it, when all of these are true. Read each one in this pass (G14, G19, G24):
 
@@ -2237,7 +2242,7 @@ This rule adds no write. The routine prompt needs no new line.
 
 ### An issue that waits for a target that no run can read (G89)
 
-`aw claim` treats a `Waits for:` target that it cannot read as a wait (faberline/aw#596). A cloud run has the token of its own repository only. A target in another repository answers HTTP 403 (evidence, 2026-12-01: faberline/aw#804. faberline/tape#215 had `stage:review` and a green pull request for 7 hours. Its body still said `Waits for: faberline/core#705, faberline/core#706, faberline/core#707`. The three issues were closed as completed. The review routine of tape cannot read faberline/core, so each run said "no work"). The spec signal said `Waits for: none`, but the body line stayed. Since `aw` 0.7.85 `aw report` sets the body line to `Waits for: none` then, and `aw claim --check` prints `unreadable_wait=<issue> (<target>)` in its line.
+`aw claim` treats a `Waits for:` target that it cannot read as a wait (faberline/aw#596). A cloud run has the token of its own repository only. A target in another repository answers HTTP 403 (evidence, 2026-12-01: faberline/aw#804). Since `aw` 0.7.85, when a spec signal says `Waits for: none`, `aw report` sets the body line to the same, and `aw claim --check` prints `unreadable_wait=<issue> (<target>)` in its line.
 
 Find them in each full run. Since `aw` 0.7.85 the line of `aw supervise --check` has `unreadable_wait=<issue numbers>` or `unreadable_wait=none` after `unclaimable=`, and the check says `full reason=unreadable-wait` when the fingerprint is the same. The list holds each open issue that has a `stage:*` label and no `blocked` label, whose `Waits for:` line names an issue of another repository, and no target of the line is open (each target is closed, or the supervisor cannot read it).
 
@@ -2275,7 +2280,7 @@ The routine prompt must list the G90 writes. Without them, G90 does not run: the
 
 ### A red `main` with a known test issue (G91)
 
-A failed test on `main` can be a test that an open issue already tracks (evidence, 2026-12-01: faberline/aw#804. faberline/kit `main` was red from 21:01 UTC. The cause was a known timing defect with the open `bug` issue faberline/kit#459. The supervisor wrote a correct comment on that issue, but it did not run the failed jobs again and it did not raise the priority. `main` stayed red, and a pull request failed on the same test).
+A failed test on `main` can be a test that an open issue already tracks (evidence, 2026-12-01: faberline/aw#804).
 The tracking issue can also be a flake issue without the label `bug` (evidence, 2026-12-02: faberline/core `main` at `c6bbe16`, run 46816980747, was red from a known flaky test that faberline/core#505 tracks. The supervisor commented on the issue under G44, but it did not run the failed jobs again. The desk did the rerun).
 
 Use this rule when all of these are true. Read each one in this pass (G14, G19, G24):
@@ -2379,7 +2384,7 @@ The routine prompt must list the G93 label writes. Without them, G93 does not ru
 
 ### The blocker of an `expedite` issue gets `expedite` (G94)
 
-An issue with `expedite` can wait for another issue. That other issue then decides when the urgent work goes on, but it has the normal place in the claim order (evidence, 2026-12-04: faberline/aw#821. faberline/core#738 had `p1` and `expedite`: `main` of tape and the tape release waited for it. Its pull request was red for a cause outside the diff. The core supervisor opened faberline/core#740 for the cause, gave it `stage:spec`, `agent:claude` and `p1` under G85, and wrote the wait line on faberline/core#738. No rule gave faberline/core#740 the label `expedite`. The desk added it by hand).
+An issue with `expedite` can wait for another issue. That other issue then decides when the urgent work goes on, but it has the normal place in the claim order (evidence, 2026-12-04: faberline/aw#821).
 
 Use this rule at three times: each time you write a `Waits for:` line in the body of an open issue of `<target>` (G38, G54, G66, G77, G79 or another rule), in each run whose check line has an `expedite_blockers=` value that is not `none` (step 4 ap), and in each full run for each open issue of `<target>` that has `expedite` and a `Waits for:` line that names an issue.
 
@@ -2412,7 +2417,7 @@ The routine prompt must list the G94 label write. Without it, G94 does not run: 
 
 ### A yanked crate version is checked in every repository (G95)
 
-crates.io can yank a version of a crate. A lock file that holds the version still builds, but `cargo deny check advisories` can fail for it, and a new resolution cannot select it. The same version is then in the lock files of many repositories, and each supervisor sees only its own repository (evidence, 2026-12-04: faberline/aw#821. crates.io yanked `pin-project-lite` 0.2.17. `Cargo.lock` on `main` held it in core, defer, tape, relay, kit and lumen. Only the core and the defer supervisor opened an issue: faberline/core#740 and faberline/defer#329. After one more round of passes, the desk opened the issue in the other four repositories).
+crates.io can yank a version of a crate. A lock file that holds the version still builds, but `cargo deny check advisories` can fail for it, and a new resolution cannot select it. The same version is then in the lock files of many repositories, and each supervisor sees only its own repository (evidence, 2026-12-04: faberline/aw#821).
 
 One `pipeline` issue in faberline/aw tells every supervisor about one yanked version. Its title is exactly `pipeline(yanked): <name> <version>`, for example `pipeline(yanked): pin-project-lite 0.2.17`.
 
@@ -2445,7 +2450,7 @@ This rule adds no write. It uses the issue create of the routine prompt, the G85
 
 ### A required check that fails again after `ready` (G96)
 
-A tdd run can report `ready` for a new head that fails the same required check in the same way. The review then fails it again, and the issue goes round with no progress (evidence, 2026-12-04: faberline/kit#499. The review failed pull request 500 at 14:59 UTC: COV6, "measured 98.26, base measured 98.37, tolerance 0.1", on a change of `Cargo.lock` only. The tdd run reported `ready` again at 15:40 UTC, and the new head failed the same check with the same message, faberline/aw#824).
+A tdd run can report `ready` for a new head that fails the same required check in the same way. The review then fails it again, and the issue goes round with no progress (evidence, 2026-12-04: faberline/kit#499).
 
 Use this rule in each full run, for each open issue of `<target>` with an open pull request that closes it. All of these must be true. Read each one in this pass (G14, G19, G24):
 
@@ -2477,7 +2482,7 @@ The routine prompt must list the G96 writes (add `blocked`, and edit the `Waits 
 
 ### A merged release preparation with no tag (G97)
 
-A release preparation can merge, and then nobody asks the owner for the tag. The issue is closed, no open issue names the tag, and each issue that needs the release waits with no end (evidence, 2026-12-05: faberline/aw#824. faberline/core#742 merged on 2026-12-04 at 23:24 UTC with the version `0.6.2` and its release notes. The spec and review signals said that a person makes the tag `v0.6.2`. The core supervisor pass of 00:37 UTC wrote that the newest tag was `v0.6.1` and raised nothing. faberline/tape#282, with `p1` and `expedite`, waited for the tag).
+A release preparation can merge, and then nobody asks the owner for the tag. The issue is closed, no open issue names the tag, and each issue that needs the release waits with no end (evidence, 2026-12-05: faberline/aw#824).
 
 Use this rule in each full run, and in each run whose check line has an `untagged=` value that is not `none` (step 4 as). Since `aw` 0.7.91 the check line ends with `untagged=<tag>`, `untagged=none`, `untagged=off` or `untagged=unread`:
 
@@ -2512,7 +2517,7 @@ This rule adds no write: the `decision` issue and its two labels are writes that
 
 ### A fix that another repository waits for, merged after the newest tag (G98)
 
-An issue of another repository can wait for a fix of `<target>` that is merged but is in no tag. The issue of `<target>` is closed, so no run of `<target>` sees the wait, and G78 covers only the reports of outside users (evidence, 2026-12-04: faberline/aw#824. faberline/core#738 merged at 17:25 UTC. faberline/tape#282, with `expedite`, had `Waits for: faberline/core#738` and needed a core tag. The core board of 18:37 UTC said `正常`. The desk opened faberline/core#742, and spec, tdd and review claimed it in about two hours).
+An issue of another repository can wait for a fix of `<target>` that is merged but is in no tag. The issue of `<target>` is closed, so no run of `<target>` sees the wait, and G78 covers only the reports of outside users (evidence, 2026-12-04: faberline/aw#824).
 
 Use this rule in each full run, not in a quick run. Read each fact in this pass (G14).
 
@@ -2573,4 +2578,31 @@ A thing that can be read is a release tag, an issue or a pull request, a workflo
 
 G38 is unchanged: it adds `blocked` for an open `Waits for:` prerequisite, and G52 reads that prerequisite again in each run, so a merged prerequisite is found in the same run.
 This rule adds no write. The routine prompt needs no new line.
+
+### A new issue that a worker run opened with no stage label (G99)
+
+A worker run adds no label to an issue that it opens: labels belong to the plan step. G85 waits 24 hours for such an issue, so no run can claim it for a day (evidence, 2026-12-05: faberline/aw#831).
+
+Use this rule when step 4 au applies. In a full run, also read the open issues yourself, because the check can say `unread`. Read each fact in this pass (G19, G24).
+
+An open issue of `<target>` is in this rule when all of these are true:
+
+1. It is not a pull request. It has no `stage:*` label, no `agent:*` label and no `blocked` label. It has no `status`, `decision`, `pipeline` or `needs-human` label.
+2. It is less than 24 hours old (`created_at`, compared with `date -u`). An older issue is for G85.
+3. A worker run opened it. The body shows this in one of two ways: its last line is the `aw` footer, the line that starts with `_Generated by [Claude Code](https://claude.ai/code`; or a line that starts with `Tracks` names a parent issue of `<target>`.
+4. This supervisor did not open it. An issue that this supervisor opens stays under G85 and the rule that opens it.
+5. It passes conditions 2, 4 and 5 of G85: no open sub-issue or child, not a `release readiness` or `release: publish` issue, and no `desk:` comment that says to leave it without labels.
+
+An issue that a person opened has neither mark and stays under G85.
+
+Then read the body. Pick one:
+
+- **The body asks the desk or the owner for a decision** (product direction, a payment, a tag, a release, a change of an acceptance criterion, or a choice between two results). Put it in a `decision` item by the existing rules (step 6: the type, the options and the `執行清單`). Add no stage label.
+- **It asks for no decision.** In the same pass, add `stage:spec` and `agent:claude`. When the issue has no priority label, add the priority label of the parent issue, the one that the `Tracks` line names. With no parent, or a parent with no priority label, add `p2`, or `p1` in a `p1` case of G85. Do not change a priority label that the issue has (G36). Do not add `expedite`. Post no comment. Read the labels back (G26). Write one line on the board under `這一輪做了什麼`, with the link.
+
+Label at most 10 issues in one pass under this rule. This count is separate from the 5 of G85. Write the rest on the board: the next run takes them.
+
+For each issue of the check line that this pass leaves without a stage label for a reason other than the count of 10 (a decision item, condition 4 or 5, or a missing routine prompt sentence), keep one marker line in the board body, on its own line: `<!-- aw:unlabelled held=<n>,<n> -->`. The check does not name these numbers again, so the run can be quick. Remove a number when its issue is closed, has a stage label, or is 24 hours old. Remove the line when no number is left.
+
+The routine prompt must list the G99 label writes. Without them, G99 does not run: send the label change to the desk as a `中控可決定` item, and put the numbers in the marker.
 

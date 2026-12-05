@@ -11,6 +11,7 @@
 
 pub mod core_pin;
 pub mod expedite;
+pub mod unlabelled;
 pub mod untagged;
 
 use sha2::{Digest, Sha256};
@@ -66,6 +67,8 @@ pub trait SuperviseSource {
     fn decisions(&self, board_repo: &str) -> Result<Vec<(String, String)>, ReadError>;
     /// The committer date of the commit that `tag` of `repo` names.
     fn tag_date(&self, repo: &str, tag: &str) -> Result<String, ReadError>;
+    /// `(number, created_at)` of the newest open issues of `repo`, one page.
+    fn newest_issues(&self, repo: &str) -> Result<Vec<(u64, String)>, ReadError>;
     /// Did somebody remove `label` from the issue at some time?
     fn was_unlabeled(&self, repo: &str, number: u64, label: &str) -> Result<bool, ReadError>;
 }
@@ -291,6 +294,9 @@ pub enum Reason {
     /// The fingerprint is the same, but the version of `main` is newer than
     /// the newest release tag and nothing names the new tag (G97).
     UntaggedRelease,
+    /// The fingerprint is the same, but a new issue that a worker run opened
+    /// has no stage label (G99).
+    UnlabelledNew,
     NoBoard,
     NoMarker,
     Changed,
@@ -307,6 +313,7 @@ impl Reason {
             Reason::CorePin => "core-pin",
             Reason::ExpediteBlocker => "expedite-blocker",
             Reason::UntaggedRelease => "untagged-release",
+            Reason::UnlabelledNew => "unlabelled-new",
             Reason::NoBoard => "no-board",
             Reason::NoMarker => "no-marker",
             Reason::Changed => "changed",
@@ -331,6 +338,8 @@ pub struct Waiting {
     pub expedite_blocker: bool,
     /// A release waits for its tag and nothing names it (G97).
     pub untagged: bool,
+    /// A new issue of a worker run has no stage label (G99).
+    pub unlabelled_new: bool,
 }
 
 impl Waiting {
@@ -343,6 +352,7 @@ impl Waiting {
             (self.core_pin, Reason::CorePin),
             (self.expedite_blocker, Reason::ExpediteBlocker),
             (self.untagged, Reason::UntaggedRelease),
+            (self.unlabelled_new, Reason::UnlabelledNew),
         ]
         .into_iter()
         .find_map(|(on, reason)| on.then_some(reason))

@@ -1003,6 +1003,9 @@ pub fn run_supervise_check(check: &crate::application::supervise::Check) -> Exit
     if let Some(note) = &check.expedite_note {
         eprintln!("aw: expedite blockers not read, the check keeps its result: {note}");
     }
+    if let Some(note) = &check.unlabelled_note {
+        eprintln!("aw: new unlabelled issues not read: {note}");
+    }
     if let Some(note) = &check.untagged_note {
         eprintln!("aw: untagged release not read, the check keeps its result: {note}");
     }
