@@ -85,12 +85,20 @@ impl<A: Api> SuperviseSource for GhDesk<A> {
     }
 
     fn core_pins(&self, repo: &str, core: &str) -> Result<Pins, ReadError> {
-        // A repository with no root manifest pins nothing.
-        let Some((path, text)) = file(self, repo, "Cargo.toml")? else {
-            return Ok(Pins::default());
-        };
+        let manifests = manifests(self, repo)?;
         let read = |on_purpose: &[OldPin]| {
-            manifest_core_pins(&text, core, on_purpose).map_err(|e| format!("gh api {path}: {e}"))
+            let mut all = Pins::default();
+            for (path, text) in &manifests {
+                let pins = manifest_core_pins(text, core, on_purpose)
+                    .map_err(|e| format!("gh api {path}: {e}"))?;
+                all.tags.extend(pins.tags);
+                all.ignored.extend(pins.ignored);
+            }
+            for list in [&mut all.tags, &mut all.ignored] {
+                list.sort();
+                list.dedup();
+            }
+            Ok::<Pins, ReadError>(all)
         };
         let pins = read(&[])?;
         // Only a repository with a pin needs its `aw.toml`.
@@ -157,7 +165,34 @@ impl<A: Api> SuperviseSource for GhDesk<A> {
     }
 }
 
-/// A file at the root of the default branch of `repo`: the API path and the
+/// The manifests that can pin `core`: the root `Cargo.toml`, or, in a
+/// repository with no root manifest, each `Cargo.toml` of the tree of the
+/// default branch. A repository with no manifest pins nothing.
+fn manifests<A: Api>(desk: &GhDesk<A>, repo: &str) -> Result<Vec<(String, String)>, ReadError> {
+    if let Some(root) = file(desk, repo, "Cargo.toml")? {
+        return Ok(vec![root]);
+    }
+    let path = format!("repos/{repo}/git/trees/HEAD?recursive=1");
+    let tree = match desk.json(&path) {
+        Ok(tree) => tree,
+        Err(e) if e.contains("HTTP 404") => return Ok(Vec::new()),
+        Err(e) => return Err(e),
+    };
+    // A cut list can hide a manifest: the pin is then not known.
+    if tree["truncated"].as_bool() == Some(true) {
+        return Err(format!("gh api {path}: the tree is truncated"));
+    }
+    let mut found = Vec::new();
+    for entry in tree["tree"].as_array().into_iter().flatten() {
+        let name = entry["path"].as_str().unwrap_or("");
+        if entry["type"].as_str() == Some("blob") && name.ends_with("/Cargo.toml") {
+            found.extend(file(desk, repo, name)?);
+        }
+    }
+    Ok(found)
+}
+
+/// A file of the default branch of `repo`: the API path and the
 /// text. `None` when there is no such file.
 fn file<A: Api>(
     desk: &GhDesk<A>,

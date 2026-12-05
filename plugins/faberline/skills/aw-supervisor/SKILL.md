@@ -243,7 +243,7 @@ Look only at these:
 - as. In a full run, and in each run whose check line has an `untagged=` value that is not `none`: a version on the default branch that is newer than the newest tag and that nothing names (G97, below).
 - at. In a full run: fixes merged after the newest tag that an `expedite` or `p1` issue of another repository waits for (G98, below).
 - au. In a full run, and in each run whose check line has an `unlabelled_new=` value that is not `none`: open issues with no `stage:*` label that a worker run opened less than 24 hours ago (G99, below).
-- av. Spec `blocked` signals that prove a false premise in a criterion that a worker run wrote on a tracking or gap issue (G100, below).
+- av. Spec or tdd `blocked` signals that prove a false premise in a criterion that a worker run wrote on a tracking or gap issue (G100, below).
 
 ### 5. Find root causes before you act
 
@@ -1358,6 +1358,8 @@ Use this rule for a `<target>` that is not `core`: in each full run, and in each
    - `core_pin=none`: `<target>` has no `core` dependency, or it pins the newest release. This rule has no work.
    - `core_pin=unread`, or an `aw` older than 0.7.90: read them yourself. The newest release is the highest `vX.Y.Z` tag of `gh api "repos/faberline/core/tags?per_page=100" --jq '.[].name'`. A tag with `-rc` is not a release. The pin is the `tag` of the dependencies with the git source `faberline/core` in the root `Cargo.toml` of the default branch. Count the releases that are higher than the pin.
    - A pin that the repository keeps on an old tag on purpose is listed in its `aw.toml`, in `[standards.core_reuse] intentional_old_pins`, with the dependency name and a reason (see `docs/standards/core-reuse.md`). It is not part of `core_pin=`, and this rule does not move it. Since `aw` 0.7.91 the check line has `core_pin_ignored=<n>`: the number of such pins. When you read the pins yourself, leave them out too.
+   - `core_pin=` names a pin that a manifest comment, an issue or a desk comment of `<target>` says is old on purpose, and `aw.toml` has no entry for it: open no re-pin issue for that pin. Open one issue `add intentional_old_pins entry for <dependency>` (search first, G43) with the dependency, the tag, the reason and `Waits for: none`, and the labels `stage:spec`, `agent:claude` and `p2`. Without the `p2` words in the G49 sentence of the prompt, the labels go to the desk (evidence: faberline/aw#839).
+   - Since `aw` 0.7.94 a repository with no root `Cargo.toml` has each `Cargo.toml` of its tree read.
 2. Read the commit date of the newest release tag: `gh api repos/faberline/core/commits/<newest> --jq .commit.committer.date`. Then write the CR3 line:
    - one release back (`core_back=1`): `CR3 fails from <commit date plus 7 days, UTC>`;
    - two or more releases back: `CR3 fails now: a pin <n> releases back has no grace`.
@@ -2252,7 +2254,7 @@ An audit or a worker run can copy an acceptance sentence to a new tracking or ga
 This is not G69 (a sentence of the desk) and not G88 (a conflict that a split wrote). Restate the sentence in the same pass only when all of these are true. Read each one in this pass (G14, G19, G24):
 
 1. The issue is an open tracking or gap issue of `<target>`, and a worker run wrote the criterion: the body has the `aw` footer (G99, condition 3) or a line that starts with `Tracks`. No comment of the owner or the desk confirms the sentence, on this issue or on the issue that it was copied from. When you cannot show who wrote it, this rule does not apply.
-2. The newest signal of the issue is a spec `blocked` signal that proves, with the file and the line on the default branch, that the premise of the sentence is false. You read those lines at the head of the default branch in this pass, and they show the same.
+2. The newest signal of the issue is a spec or tdd `blocked` signal. It, or the spec signal that it names, proves with the file and the line on the default branch that the premise of the sentence is false (evidence for tdd: faberline/aw#839). You read those lines at the head of the default branch in this pass, and they show the same.
 3. The new sentence removes, skips or weakens no test, threshold, coverage line or timeout (G45). It changes no other criterion.
 4. It needs no payment, no tag and no change of product direction. A frozen contract, a milestone exit condition and a new or changed public interface are product direction here.
 5. The old sentence stays in the body, word for word, as a record.
@@ -2262,7 +2264,7 @@ Do the checks of "Before you write" (G54) first. Then do these writes, in this o
 
 1. Edit the body of the issue. Change only the criterion: write the new sentence, and under it the line `Old criterion (kept as a record): "<old sentence>"`. Post the body from a file (G26).
 2. Post one comment that starts with `desk:`. It has the link of the signal, the false premise with file and line, the old sentence, the new sentence and what does not change, and ends with `(G100)`.
-3. Remove the label `blocked`. Do not change another label.
+3. Remove the label `blocked`. Do not change another label: a tdd issue keeps `stage:tdd`.
 4. Set the `Waits for:` line in the body to `Waits for: none`, on a line of its own.
 
 Restate at most 3 issues in one pass. Write one line for each on the board under `這一輪做了什麼`, with the link. Open no `decision` issue for it. When an open `decision(<repo>)` issue already has the item, post one comment there with the link of your `desk:` comment.

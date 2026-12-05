@@ -1110,6 +1110,62 @@ fn gh_reads_the_old_pins_the_version_and_the_decisions() {
 }
 
 #[test]
+fn gh_reads_the_manifests_of_a_repository_with_no_root_manifest() {
+    let service = "[workspace.dependencies]\nservice-http = { git = \"https://github.com/o/core\", tag = \"v0.6.1\" }\nraft-runtime = { git = \"https://github.com/o/core\", tag = \"v0.4.14\" }\n";
+    let tool =
+        "[dependencies]\ncompass = { git = \"https://github.com/o/core.git\", tag = \"v0.6.0\" }\n";
+    let config = "[[standards.core_reuse.intentional_old_pins]]\nname = \"raft-runtime\"\nreason = \"upgrade test\"\n";
+    let tree = r#"{"truncated":false,"tree":[
+        {"path":"svc","type":"tree"},
+        {"path":"svc/Cargo.toml","type":"blob"},
+        {"path":"svc/src/Cargo.toml.md","type":"blob"},
+        {"path":"svc/tools/check/Cargo.toml","type":"blob"},
+        {"path":"svc/Cargo.toml","type":"tree"}]}"#;
+    let mut m = HashMap::new();
+    m.insert(
+        "repos/o/s/git/trees/HEAD?recursive=1".to_string(),
+        tree.to_string(),
+    );
+    m.insert(
+        "repos/o/s/contents/svc/Cargo.toml".to_string(),
+        packed(service),
+    );
+    m.insert(
+        "repos/o/s/contents/svc/tools/check/Cargo.toml".to_string(),
+        packed(tool),
+    );
+    m.insert("repos/o/s/contents/aw.toml".to_string(), packed(config));
+    m.insert(
+        "repos/o/cut/git/trees/HEAD?recursive=1".to_string(),
+        r#"{"truncated":true,"tree":[]}"#.to_string(),
+    );
+    m.insert(
+        "repos/o/bad/git/trees/HEAD?recursive=1".to_string(),
+        r#"{"tree":[{"path":"svc/Cargo.toml","type":"blob"}]}"#.to_string(),
+    );
+    m.insert(
+        "repos/o/bad/contents/svc/Cargo.toml".to_string(),
+        packed("= x"),
+    );
+    m.insert(
+        "repos/o/json/git/trees/HEAD?recursive=1".to_string(),
+        "x".to_string(),
+    );
+    let desk = GhDesk::with_api(Paths(m));
+    // Each manifest of the tree is read, and `aw.toml` stays at the root.
+    let pins = desk.core_pins("o/s", "o/core").unwrap();
+    assert_eq!(pins.tags, ["v0.6.0", "v0.6.1"]);
+    assert_eq!(pins.ignored, ["v0.4.14"]);
+    // No root manifest and no tree: the repository pins nothing.
+    assert_eq!(desk.core_pins("o/none", "o/core").unwrap(), Pins::default());
+    let err = desk.core_pins("o/cut", "o/core").unwrap_err();
+    assert!(err.ends_with("the tree is truncated"), "{err}");
+    let err = desk.core_pins("o/bad", "o/core").unwrap_err();
+    assert!(err.ends_with("contents/svc/Cargo.toml: not TOML"), "{err}");
+    assert!(desk.core_pins("o/json", "o/core").is_err());
+}
+
+#[test]
 fn core_itself_has_no_core_pin() {
     use aw::application::supervise::core_of;
     assert_eq!(core_of("faberline/tape").as_deref(), Some("faberline/core"));
