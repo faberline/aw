@@ -93,7 +93,35 @@ fn the_rules_of_issue_846_have_a_step_and_only_the_measurement_has_a_prompt_sent
     // A number that nothing measured.
     let release = read("special-release-check.md");
     assert!(main.contains("`special-desk-decisions.md` (G21, G54, G102, G103)"));
-    assert!(main.contains("`special-release-check.md` (G75, G104)"));
+    assert!(main.contains("`special-release-check.md` (G71, G75, G76, G78, G92, G93, G104)"));
+    // Each rule that is in a separate file since this change has one pointer line in the main file.
+    for pointer in [
+        "- G71: an empty queue is not `正常`.",
+        "- G75: two free checks before a release decision.",
+        "- G76: `p1` and `expedite` for an issue that an approved release step waits for.",
+        "- G78: a merged fix of a user report that no release holds.",
+        "- G92: the paid workflow has the test environment, the render check and the failure log.",
+        "- G93: the cause of a failed paid release run gets `expedite`.",
+        "- G104: each input of a release command has an artifact.",
+        "- G102: a number that nothing measured: open the measurement issue.",
+        "- G103: a `中控可決定` item that you write is executed in the same pass.",
+    ] {
+        assert!(main.contains(pointer), "no pointer line: {pointer}");
+    }
+    for heading in [
+        "### An empty queue is not `正常` (G71)",
+        "### `p1` and `expedite` for an issue that an approved release step waits for (G76)",
+        "### A merged fix of a user report that no release holds (G78)",
+        "### The paid workflow has the test environment, the render check and the failure log (G92)",
+        "### The cause of a failed paid release run gets `expedite` (G93)",
+    ] {
+        assert!(
+            release.contains(heading),
+            "not in the release file: {heading}"
+        );
+    }
+    // RH5 of `aw repo check`: the main file stays well below 262144 bytes.
+    assert!(main.len() < 240_000, "SKILL.md has {} bytes", main.len());
     let rule = rule_of(
         &decisions,
         "### A number that nothing measured: open the measurement issue (G102)",
@@ -262,7 +290,8 @@ fn the_rules_of_issue_824_have_a_step_a_field_and_a_prompt_sentence() {
     assert!(steps.contains("`expedite_blockers=` value that is not `none`"));
     assert!(steps.contains("(G96, below)"));
     assert!(main.contains("less than 72 hours away, or it is past"));
-    assert!(main.contains("the queue is also empty for this rule"));
+    // G71 is in the release rule file since faberline/aw#846.
+    assert!(read("special-release-check.md").contains("the queue is also empty for this rule"));
     assert!(main.contains("### A required check that fails again after `ready` (G96)"));
     let prompt = read("ROUTINE-PROMPT.md");
     assert!(prompt.contains("add the label `expedite` to the open re-pin issue"));
