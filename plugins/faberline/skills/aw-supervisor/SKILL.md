@@ -127,6 +127,9 @@ Another exception: G99 (below) lets you add `stage:spec`, `agent:claude` and, wh
 The routine prompt must list the G99 label writes; without them, G99 does not run, and the label change goes to the desk.
 G95 (a yanked crate version) adds no write: it opens one issue in `<target>` and labels it under G85, and it opens or updates one `pipeline(yanked)` issue in faberline/aw.
 G101 (a release tag that holds a fix) adds no write: its `Waits for:` edit is a G54 write.
+Another exception: G102 (below) lets you add `stage:spec`, `agent:claude` and the priority label of the waiting issue to the one issue that you open for a measurement that a blocked issue waits for.
+The routine prompt must list the G102 label writes; without them, label the issue under G85.
+G103 (a `中控可決定` item that you write) and G104 (the inputs of a release command) add no write.
 G97 (a merged release preparation with no tag) adds no write: it opens one `decision(<repo>)` issue of type `需要使用者`.
 Another exception: G98 (below) lets you add `stage:spec`, `agent:claude`, `p1` and, when a waiting issue has `expedite`, `expedite` to the one release issue that you open for a merged fix that an issue of another repository waits for.
 The routine prompt must list the G98 label writes; without them, the issue has no labels and the label change goes to the desk.
@@ -246,6 +249,9 @@ Look only at these:
 - au. In a full run, and in each run whose check line has an `unlabelled_new=` value that is not `none`: open issues with no `stage:*` label that a worker run opened less than 24 hours ago (G99, below).
 - av. Spec or tdd `blocked` signals that prove a false premise in a criterion that a worker run wrote on a tracking or gap issue (G100, below).
 - aw. In a full run and in the G53 sweep: for a `blocked` issue that waits for closed issues of another repository, whether its newest release tag holds their merge commits (G101, below).
+- ax. Spec or tdd `blocked` signals whose cause is a number or a fact that nothing measured (G102, below).
+- ay. Each item of this pass on which you write `類型：中控可決定`, and in a full run each such item of an open `decision(<repo>)` issue that you opened (G103, below).
+- az. Before you write that a release, a tag or a receipt is ready or costs nothing: each input file of the documented command, and the artifact that holds it (G104, below).
 
 ### 5. Find root causes before you act
 
@@ -281,6 +287,7 @@ Then pick exactly one action for each root cause:
   Examples: money or billing, rulesets or branch protection, visibility, deletes, secrets, frozen contracts or pinned hashes, product scope, a choice between two valid directions, a label change or issue closure that you may not do.
   First test the item against G54 (below).
   An item of type `中控可決定` that has a recommended option and only G54 writes is yours: execute it in this pass and do not send it to the desk.
+  Mark each line of its `執行清單` as a supervisor line or a desk line, and send only the desk lines to the desk (G103, below).
   Otherwise create a `decision` issue in faberline/aw.
   Use the title `decision(<repo>): <short>`.
 - **Already reported.**
@@ -360,6 +367,9 @@ It has this format:
   A coverage answer that keeps the acceptance is a G54 item: you execute it, and it gets no `decision` issue (G81).
   An item that names a branch for the tdd work of an issue must have the pull request lines of G84 in its `執行清單`.
   A label change that G85 allows gets no `decision` issue: you execute it (G85).
+  A `blocked` signal whose cause is a number that nothing measured, with the recommended option "open an issue that measures it and wait for it", is `中控可決定`: you execute it (G102). The words "the desk accepts" in an issue body do not make an item `需要使用者`.
+  Each line of the `執行清單` of a `中控可決定` item names who does it, and you execute your lines in the same pass (G103).
+  An item that says that a release or a receipt is ready lists each input of the command with its artifact; an input with no artifact is not "no cost" (G104).
   A conflict between acceptance criteria that a split wrote on a child issue is `中控可決定` and gets no `needs-human`, when the four checks of G88 pass. You do not execute it: the desk decides (G88).
   A false criterion that a worker run wrote on a tracking or gap issue gets no `decision` issue when the checks of G100 pass: you restate it.
 - The repository and links to each issue or pull request.
@@ -864,7 +874,7 @@ Do not open a `decision` issue for this.
 This rule has limits:
 
 - It applies only to an issue that this run created for a red `main`.
-- Do not add or change a `stage:*`, `agent:*` or `expedite` label on any other issue. G21, G41, G49, G54, G76, G80, G83, G85, G86, G87, G90, G91, G92, G93, G94, G96, G98, G99 and G100 are the only other label changes.
+- Do not add or change a `stage:*`, `agent:*` or `expedite` label on any other issue. G21, G41, G49, G54, G76, G80, G83, G85, G86, G87, G90, G91, G92, G93, G94, G96, G98, G99, G100 and G102 are the only other label changes.
 - When the fix needs a choice between two options, open a `decision` issue as before (step 5).
 
 #### A release blocker (expedite by decision)
@@ -1561,6 +1571,7 @@ The item is `類型：中控可決定` when the recommended option (the first on
 4. It does not change the product direction: no new scope, no removed scope, no frozen contract, no change to user data or a public interface (G57).
 
 This is true also when the option needs a write that the routine prompt does not give you, or a write in another repository. Then the desk executes it: the `執行清單` names each write, and you do not execute it. When the option needs only writes that G54 allows, test it against G54 and execute it when its checks pass.
+An option that only opens an issue for a measurement and waits for it passes the four checks, also when the issue body says that the desk or the owner accepts the measured value later: you execute it (G102).
 This is the same class as G57. The item stays `類型：需要使用者` only for a case of step 8 (money, an action that cannot be undone, deletes, rulesets, visibility, secrets, frozen contracts, the "never in G54" list, no recommendation).
 Under the facts, write one line for each check: `驗收：不變`, `費用：0`, `標籤：無`, `方向：不變`, or what the option changes.
 This rule adds no write.
@@ -1868,6 +1879,7 @@ Read the workflow file of each paid step that the release path names, for exampl
 
 When a check fails, do not open the `decision` item in this run. Write one board line for each failed check, with the link of its issue, under `這一輪做了什麼`. Do both checks again in the run after each of these issues is closed.
 When both checks pass, write them under the facts of the `decision` item: the version, the newest tag, the aw revision of the paid workflow and of `ci.yml`, the run count, and the place of the receipt command.
+A documented receipt command does not show that the receipt can be made. Before the item says that the release or the receipt is ready or costs nothing, list each input file of the command and the artifact that holds it (G104, below).
 When the `decision` item is already open and a check fails, do not close it. Open the issue, and post one comment on the decision with the failed check and the issue link. This is not a new question for the owner (G74).
 Never dispatch a workflow, start a paid run or make a tag under this rule.
 The routine prompt must list the G75 issue and its three labels. Without them, open the issue with no labels and send the label change to the desk as a `中控可決定` item.
@@ -2638,4 +2650,97 @@ Label at most 10 issues in one pass under this rule. This count is separate from
 For each issue of the check line that this pass leaves without a stage label for a reason other than the count of 10 (a decision item, condition 4 or 5, or a missing routine prompt sentence), keep one marker line in the board body, on its own line: `<!-- aw:unlabelled held=<n>,<n> -->`. The check does not name these numbers again, so the run can be quick. Remove a number when its issue is closed, has a stage label, or is 24 hours old. Remove the line when no number is left.
 
 The routine prompt must list the G99 label writes. Without them, G99 does not run: send the label change to the desk as a `中控可決定` item, and put the numbers in the marker.
+
+### A number that nothing measured: open the measurement issue (G102)
+
+A spec or tdd run can report `blocked` because the next step needs a number or a fact that nothing measured. The option "measure first" needs no owner and no desk: it accepts nothing (evidence, 2026-12-06: faberline/aw#846. faberline/aw#843 for faberline/lumen#666 had the type `類型：需要使用者` and `needs-human` for about 80 minutes, because the issue body said that the desk accepts the measured cost. faberline/aw#849 for faberline/rsqlite#196 had the type `類型：中控可決定` and a list that the supervisor did not execute. The desk opened faberline/lumen#705 and faberline/rsqlite#229 by hand).
+
+Use this rule when all of these are true. Read each fact in this pass (G14, G19, G24):
+
+1. An open issue of `<target>` has `blocked`, and its newest aw signal is a spec or tdd `blocked` signal.
+2. The cause is a number or a fact that is not measured: no file on the default branch, no run and no job log that a routine can read gives it. Examples: a memory cost, a size, a duration, the line numbers of the lines with no coverage. Search first (step 7). Write `not measured` and what you read (G9).
+3. The recommended option is "open one issue that makes the measurement, and the blocked issue waits for that issue". It is the option of the signal, or your own option.
+4. The measurement keeps every acceptance criterion, costs no money (no paid run, no `workflow_dispatch`, no node pool, no quota), makes no tag and does not change the product direction (G62). It changes no test, threshold, coverage line or timeout. A step that only records or prints a value is such a measurement.
+5. No open issue of `<target>` makes the same measurement (G43). When one exists, use it: do steps 8 to 11 with its number, and open nothing.
+
+Then the item is `類型：中控可決定`, and it is a G54 item.
+These words in the issue body or in the signal do not make it `類型：需要使用者`: "the desk accepts", "the owner accepts", "do not start before the cost is accepted". They name the later decision. The option "measure first" accepts nothing and spends nothing (G54, "A child that waits for a later decision").
+
+Execute it in the same pass. Open no `decision` issue, and add no `needs-human`. Do the checks of "Before you write" (G54) first. In this rule, the waiting issue is the blocked issue of check 1.
+
+6. Open one issue in `<target>`. Write the body to a file and post it from that file (G26). The body has:
+   - one first line `supervisor <repo>, <date>:` with the link of the waiting issue and of its signal comment;
+   - what the issue measures, the fixed conditions of the measurement, and the place where the result is recorded: a file on the default branch or a line of a job log, which a later run can read;
+   - `Waits for: none`, alone on its line;
+   - these acceptance criteria: the result is recorded in the named place, with the command that made it; no public interface, wire format or stored format changes; no test, threshold, coverage line or timeout changes; no paid run and no tag.
+7. Add the labels `stage:spec`, `agent:claude` and the priority label of the waiting issue (`p2` when it has none). Do not add `expedite` under this rule: G94 adds it when the waiting issue has it. Read the issue back (G26).
+8. Edit the body of the waiting issue. Add one line `Waits for: #<number>`, alone on its line. When the body has the line `Waits for: none`, replace that line. When the body has a `Waits for:` line with other prerequisites, keep that line and add the new line below it. Change only that line, and read the body back (G26).
+9. Keep `blocked` on the waiting issue. Change none of its labels.
+10. Post one comment on the waiting issue: `supervisor <repo>, <date>: waits for #<number>, which measures <the thing> (G102). The acceptance of the measured value is a later decision.`
+11. Write one line on the board under `這一輪做了什麼`, with the links of the two issues. Then do G94 for the new `Waits for:` line.
+
+#### After the measurement
+
+When the measurement issue is closed as completed, read the recorded value in that pass (G52). Then pick one:
+
+- **No person must accept the value.** The run only needed the fact, for example the line numbers. G53 removes `blocked`. The comment says where the value is.
+- **The issue body or the signal says that a person accepts the value.** Do not remove `blocked` under G53. In the same pass, open one `decision(<repo>)` item for the acceptance only (search first, G15). It gives the value, the command that made it and the link of the place where it is recorded. Its type is `類型：中控可決定` when the acceptance of the value costs no money and does not change the product direction (G62). Its type is `類型：需要使用者`, with `needs-human`, only when the value costs money or changes the product direction, for example when it is above a limit that the owner set. Set the line of the waiting issue to `Waits for: faberline/aw#<n>`. Do not accept the value yourself: that is a choice ("Never in G54").
+
+This rule has limits:
+
+- Open at most one measurement issue for one waiting issue, and at most 3 in one run.
+- When the measurement itself needs a paid run or another paid resource, do not use this rule. The item is `類型：需要使用者`, with the number in TWD or `cost: not measured` (G9).
+- Make no write in another repository under this rule.
+- Never start a paid run, dispatch a workflow or push a tag under this rule.
+
+The routine prompt must list the G102 write, with the `G102` sentence of `ROUTINE-PROMPT.md`. Without that sentence, open the issue with the existing issue create and label it under G85 in the same pass (`stage:spec`, `agent:claude`, and `p1` or `p2`). Send the priority label to the desk as a `中控可決定` item only when the waiting issue has `p0` or `p3`. The line edit of step 8 uses the existing `G54` sentence.
+
+### A `中控可決定` item that you write is executed in the same pass (G103)
+
+G54 says that you execute a `類型：中控可決定` item that has a recommended option and only allowed writes. The supervisor still wrote such an item, with the type, the recommended option and the `執行清單`, and then stopped. The desk executed the list one hour later (evidence, 2026-12-06: faberline/aw#846. faberline/aw#849 for faberline/rsqlite#196: a new issue in `<target>` and one `Waits for:` line. faberline/aw#851 for faberline/rsqlite#210: one comment, two label removals and a close as not planned, with the owner answer of faberline/aw#760 on record).
+
+Use this rule each time you write `類型：中控可決定` on an item of this pass, before you post anything. Use it again in each full run for each item of an open `decision(<repo>)` issue that this supervisor opened.
+
+1. Write the `執行清單` of the recommended option with one write on each line. A line that has two writes becomes two lines.
+2. At the end of each line, write who does it:
+   - `（supervisor：G<n>）`, with the rule that allows the write: the list of allowed writes of G54, or a rule that has a write of its own (for example G21, G53, G79, G83, G85 or G102) whose checks pass and whose sentence is in the routine prompt.
+   - `（中控：<the rule or the missing sentence that stops you>）`, for example `（中控："Never in G54"，關閉沒有 split 或 replace 的 issue）` or `（中控：routine prompt 沒有 G90 句子）`.
+   No line stays without one of the two. "Not sure" is not a rule: read the list of allowed writes of G54 and the routine prompt again.
+3. **Each line is a supervisor line.** Execute the list in this pass, with the checks, the order, the limits and the record of G54. Open no `decision` issue. Then post the result: one comment on the issue of `<target>` that names each write, and one board line under `這一輪做了什麼` with the links.
+4. **Some lines are desk lines.** Execute the supervisor lines in this pass, but only those that leave the issue in a correct state while the desk lines wait. Do not remove `blocked`, and do not set a `stage:*` label, when a run can then claim the issue before the desk does the rest: such a line becomes a desk line with the words `等前一行`. Then open one `decision(<repo>)` item of type `類型：中控可決定` that has only the lines that are left. For each of them it gives the exact write and the rule that stops you. Under `## 已執行` it lists each write that you made, with its link.
+5. An earlier answer of the owner or of the desk that covers the item is a fact on record. It is not a new question (G74). It does not make the item `類型：需要使用者`, and it does not change who does a line.
+
+A posted item whose lines are all supervisor lines is an error of the pass. When you find one in an open `decision(<repo>)` issue, execute it, post `executed by supervisor` and close the issue as G54 says.
+
+These lines are desk lines:
+
+- A close as not planned of an issue that is not split or replaced, also when an earlier owner answer covers it ("Never in G54"; evidence: faberline/aw#851). Post the comment, keep `blocked` and the stage label, and give the close to the desk. After the close, G83 removes the labels.
+- A close as completed, except under G60 and G90.
+- Each other line of the "Never in G54" list, and each write in another repository, except under G79.
+
+This rule adds no write, and the routine prompt needs no new sentence for it.
+
+### Each input of a release command has an artifact (G104)
+
+A `decision` item said that the receipt command was in the documents and that the receipt cost nothing. The command needed a file that only a manual paid acceptance makes, and no artifact of the candidate run held it. The owner approved a release that could not be made (evidence, 2026-12-06: faberline/aw#846 and faberline/aw#850. The receipt of faberline/tape needed `acceptance.json`).
+
+Use this rule before you write, in a `decision` item, in a comment or on the board, that a release, a tag or a receipt is ready, that it costs nothing, or that it needs no more paid run (G71, G75, G92, G97 and each other path to such words). Do it after check (b) step 3 of G75 passes. Read each fact in this pass (G14).
+
+1. Read the documented command (G75 (b), step 3). List each input file: each path in its arguments, and each file that the document says the command reads.
+2. Name the run whose result the release uses, with its run id. List its artifacts: `gh api "repos/<target>/actions/runs/<run id>/artifacts?per_page=100" --jq '.artifacts[] | "\(.name) expired=\(.expired)"'`.
+3. For each input, find the step that uploads it in the workflow file at the commit of the run: an `upload-artifact` step whose `path` holds the file. Then find the artifact of that step in the list of step 2, with `expired=false`.
+4. An input that is a file of the repository on the default branch needs no artifact. Write its path and the commit.
+5. Do not guess from the name of an artifact. The network rules of a routine can refuse the download of an artifact, so the upload step is the evidence. When you cannot show an upload step and an artifact for an input, that input has no artifact.
+6. Under the facts of the item, write the heading `## 指令輸入` and one line for each input: `<file>：run <id> 的 artifact <name>`, `<file>：repo <path>@<commit>`, or `<file>：沒有 artifact`.
+
+When one input has no artifact:
+
+- The item says so. It says what makes the file, as the document or the workflow names it (for example a manual paid acceptance), or `not known`.
+- Do not write "ready", "costs nothing", "不花錢" or "不再付費 run" for that option. The cost of the option is the cost of the step that makes the file: a number in TWD, or `cost: not measured` (G9).
+- When that step is paid, the item is `類型：需要使用者` for that payment, and it says that the approval covers the paid step and not only the tag.
+- When no workflow and no documented step makes the file, open one issue in `<target>`, or reuse the open one (G43): title `release: <command> has no source for the input <file>`, the facts, `Waits for: none`, and the acceptance that a named run uploads the input or that a named document gives the step that makes it. Label it under G85 (`p1`, because it blocks a release). Open no `decision` item for the release in that run.
+- When the `decision` item is already open, do not close it. Post one comment on it that names the input with no artifact and says that the approved step cannot be done as the item says.
+
+Never dispatch a workflow, start a paid run or make a tag under this rule.
+This rule adds no write, and the routine prompt needs no new sentence for it.
 

@@ -93,7 +93,7 @@ Apply G54 to an item only when all of these are true:
 
 1. The item has the type `類型：中控可決定` (step 8), and no case of the "never in G54" list applies.
 2. The item has a recommended option.
-   It is the recommendation of the stage run (G20), the one option that a rule of this skill gives (G10, G16, G17, G38, G44, G52, G101), or your own recommendation after you verified each fact (step 7, G9, G14).
+   It is the recommendation of the stage run (G20), the one option that a rule of this skill gives (G10, G16, G17, G38, G44, G52, G101, G102), or your own recommendation after you verified each fact (step 7, G9, G14).
    When the item has two options, take the recommended one (the first one, G3).
    Do not take the other option.
 3. Each write of its `執行清單` is in `<target>` and is on the list of allowed writes below.
@@ -105,6 +105,7 @@ When check 4 fails, G54 does not run: open the `decision` issue as before.
 
 The item can be one that you find in this pass, or one in an open `decision(<repo>)` issue that this supervisor opened in an earlier pass.
 For an item of this pass, open no `decision` issue.
+Do not write the item with its `執行清單` and then stop: G103 in `SKILL.md` says how you mark each line, execute your lines and send only the other lines to the desk.
 
 #### Allowed writes, in `<target>` only
 
@@ -115,6 +116,7 @@ For an item of this pass, open no `decision` issue.
   When the parent body has a section `Common rules`, copy that section into each child, word for word. Do not shorten it and do not rewrite it.
   Do not set a milestone on a child. Write `milestone 未設定` and the milestone of the parent on the board line of the child.
 - Edit the `Waits for:` line in the body of an issue that depends on the parent or on a replaced issue, so it names the replacements. Change only that line. The same edit points a wait at an open release issue (G53) or at the open re-pin issue of `<target>` (G101).
+- Create the one measurement issue that a blocked issue waits for, with its labels, and add its number to the `Waits for:` line of the blocked issue (G102 in `SKILL.md`).
 - Remove or add the label `blocked`, and add or change one `stage:*` label (as in G21 and G38).
 - Post a comment.
 - Close a parent that is split or replaced, as not planned (`state=closed`, `state_reason=not_planned`).
@@ -133,7 +135,7 @@ These limits do not change:
 - a change to a ruleset, a setting, a secret, a workflow file, a routine or a schedule;
 - a weaker test, threshold, timeout or coverage ratchet (G45), also a deleted, skipped or ignored test. A test that a reference test replaces is a class that the desk can decide (G59); you still do not execute it;
 - a choice of product direction: scope, an acceptance criterion, a frozen contract, or two valid designs with no clear recommendation (G57 says when a choice of direction with a recommended option is not such a choice);
-- a close of an issue as completed, or a close of an issue that is not split or replaced (the finished parent of G13 stays with the desk). The one exception is G60: every acceptance criterion already holds on the default branch;
+- a close of an issue as completed, or a close of an issue that is not split or replaced (the finished parent of G13 stays with the desk). The one exception is G60: every acceptance criterion already holds on the default branch. A close as not planned that an earlier owner answer covers is in this limit too: the close is a desk line (G103 in `SKILL.md`);
 - a priority label change on an existing issue (G36) and the `expedite` label for a release blocker (G28). The `p0` of a G47 advisory issue is not in this limit: G47 allows it. The `p1` and `expedite` of G76 and G93 are not in this limit either;
 - a write in another repository. The one exception is the faberline/aw decision issue.
 
@@ -152,7 +154,7 @@ Test only the option that you execute, not the later decision:
 
 When the three are true, the item is `類型：中控可決定`. Execute it under G54 in this pass:
 
-- The later decision stays open as its own item. When it needs the owner (money, a cost to accept, a change of direction), open or keep one `decision(<repo>)` item of type `類型：需要使用者` for it only, with `needs-human` (search first, G15). When the measurement does not exist yet, write `cost: not measured` and the sibling that will measure it (G9).
+- The later decision stays open as its own item. When it needs the owner (money, a cost to accept, a change of direction), open or keep one `decision(<repo>)` item of type `類型：需要使用者` for it only, with `needs-human` (search first, G15). When the measurement does not exist yet, write `cost: not measured` and the sibling that will measure it (G9). When no sibling measures it, G102 in `SKILL.md` opens the measurement issue.
 - Create the child that waits with `blocked`, and a numbered `Waits for:` line alone on its line (G38): `Waits for: #<m>` for the sibling that measures, and `Waits for: faberline/aw#<n>` for the decision issue. Create the sibling and the decision first, so the numbers exist. A line with no number is a spec gap (G38).
 - After the children exist, post one comment on the decision issue that names the child that waits for it.
 - Do not write "the desk executes" or "the supervisor does not execute" for the split because of the later decision.
