@@ -1,4 +1,4 @@
-# aw-supervisor: Execute a desk decision: G21, G54, G102 and G103
+# aw-supervisor: Execute a desk decision: G21, G54, G102, G103 and G105
 
 This file is part of the `aw-supervisor` skill. `SKILL.md` says when to read it.
 The rules keep their numbers and their text. The Extra rules of `SKILL.md` apply to them.
@@ -135,7 +135,7 @@ These limits do not change:
 - a change to a ruleset, a setting, a secret, a workflow file, a routine or a schedule;
 - a weaker test, threshold, timeout or coverage ratchet (G45), also a deleted, skipped or ignored test. A test that a reference test replaces is a class that the desk can decide (G59); you still do not execute it;
 - a choice of product direction: scope, an acceptance criterion, a frozen contract, or two valid designs with no clear recommendation (G57 says when a choice of direction with a recommended option is not such a choice);
-- a close of an issue as completed, or a close of an issue that is not split or replaced (the finished parent of G13 stays with the desk). The one exception is G60: every acceptance criterion already holds on the default branch. A close as not planned that an earlier owner answer covers is in this limit too: the close is a desk line (G103, below);
+- a close of an issue as completed, or a close of an issue that is not split or replaced (the finished parent of G13 stays with the desk). The one exception is G60: every acceptance criterion already holds on the default branch. A close as not planned that an earlier owner answer covers is in this limit too: the close is a desk line (G103, below), unless G105 (below) allows it;
 - a priority label change on an existing issue (G36) and the `expedite` label for a release blocker (G28). The `p0` of a G47 advisory issue is not in this limit: G47 allows it. The `p1` and `expedite` of G76 and G93 are not in this limit either;
 - a write in another repository. The one exception is the faberline/aw decision issue.
 
@@ -301,8 +301,38 @@ A posted item whose lines are all supervisor lines is an error of the pass. When
 
 These lines are desk lines:
 
-- A close as not planned of an issue that is not split or replaced, also when an earlier owner answer covers it ("Never in G54"; evidence: faberline/aw#851). Post the comment, keep `blocked` and the stage label, and give the close to the desk. After the close, G83 removes the labels.
+- A close as not planned of an issue that is not split or replaced, when G105 (below) does not allow it: no recorded answer that you can link, an answer that does not cover the issue, an issue that G105 excludes, or no `G105` sentence in the routine prompt ("Never in G54"; evidence: faberline/aw#851). Post the comment, keep `blocked` and the stage label, and give the close to the desk. After the close, G83 removes the labels.
+- When G105 allows the close, the line is `（supervisor：G105）`.
 - A close as completed, except under G60 and G90.
 - Each other line of the "Never in G54" list, and each write in another repository, except under G79.
 
-This rule adds no write, and the routine prompt needs no new sentence for it.
+This rule adds no write, and the routine prompt needs no new sentence for it. The close of an issue that an earlier owner answer covers is the write of G105.
+
+### Close as not planned an issue that an earlier owner answer covers (G105)
+
+G103 left the close as not planned of such an issue to the desk, also when the owner had answered already (evidence, 2026-12-06: faberline/aw#851 for faberline/rsqlite#210, with the owner answer of faberline/aw#760 on record). The owner decided on 2026-12-06 that the supervisor may do this close itself, under the limits below (faberline/aw#855 records the answer).
+
+Use this rule in each full run, and for a `中控可決定` line of G103 whose write is this close. It closes only an open issue of `<target>`.
+
+All of these must be true. Read each of them in this pass (G14, G19, G24):
+
+1. **A recorded answer.** The owner answer is on record, and you can link it: a `decision` issue of faberline/aw, or a desk comment that quotes the owner's words. You read the answer itself in this pass. No link, no close.
+2. **The answer covers this issue.** The answer names the issue by repository and number, or states a class in words, and the issue is in that class by those words. Do not extend an answer to a new case, to a similar issue, or to a wider class. When you doubt it, the item is `類型：需要使用者`.
+3. **The issue is not excluded.** The issue has none of these: the label `expedite`; a user report; an issue for a red `main`; an issue for a security advisory; an open pull request that has commits (a person can use them). For these, the item goes to the open `decision(<repo>)` issue as before.
+4. **Nothing changed.** The issue is open. No newer comment, signal or `desk:` comment contradicts the answer, and no label changed since the answer.
+
+Then do these writes, in this order, for each issue:
+
+1. Post one comment: `supervisor <repo>, <date>: closed as not planned. The owner answer (<link>) says: "<quote>". It covers this issue because <name, number or class>. (G105)`. The quote is the owner's words, word for word.
+2. Remove `blocked` and the `stage:*` label, as G83 does. Add no `stage:done`. Change no other label.
+3. Close the issue: `state=closed`, `state_reason=not_planned`. Read it back (G26), also the labels (G19).
+4. Write one board line under `這一輪做了什麼`, with the links of the issue and of the answer.
+
+Limits:
+
+- At most 3 issues in one run. Write the rest on the board for the next run.
+- No payment, no tag, no workflow start, no change of product direction. An answer that needs one of these is not covered by this rule.
+- Do not close an issue as completed. Do not close a pull request here (G83 does that after the close).
+- Do not merge, approve or change a pull request.
+
+The routine prompt must list the G105 writes, with the `G105` sentence of `ROUTINE-PROMPT.md`. Without that sentence, G105 does not run: the close stays a desk line (G103).

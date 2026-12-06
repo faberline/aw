@@ -50,7 +50,7 @@ The routine prompt lists the allowed GitHub writes.
 Do only those writes.
 Use `gh api` REST only.
 Do not edit other labels, merge, approve or push.
-Do not close issues or pull requests, except under G21, G54, G60 and G90 (below), and a pull request under G83 (below).
+Do not close issues or pull requests, except under G21, G54, G60, G90 and G105 (below), and a pull request under G83 (below).
 Do not change rulesets, settings, secrets or workflow files.
 Do not delete anything.
 When a write is not on the list, make a `decision` issue instead.
@@ -130,6 +130,7 @@ G101 (a release tag that holds a fix) adds no write: its `Waits for:` edit is a 
 Another exception: G102 (below) lets you add `stage:spec`, `agent:claude` and the priority label of the waiting issue to the one issue that you open for a measurement that a blocked issue waits for.
 The routine prompt must list the G102 label writes; without them, label the issue under G85.
 G103 (a `中控可決定` item that you write) and G104 (the inputs of a release command) add no write.
+Another exception: G105 (below) lets you close as not planned an open issue that an earlier owner answer covers, and remove its `blocked` and `stage:*` labels. It works only when the stored routine prompt allows it, with the `G105` sentence of `ROUTINE-PROMPT.md`; without that sentence the close stays a desk line (G103).
 G97 (a merged release preparation with no tag) adds no write: it opens one `decision(<repo>)` issue of type `需要使用者`.
 Another exception: G98 (below) lets you add `stage:spec`, `agent:claude`, `p1` and, when a waiting issue has `expedite`, `expedite` to the one release issue that you open for a merged fix that an issue of another repository waits for.
 The routine prompt must list the G98 label writes; without them, the issue has no labels and the label change goes to the desk.
@@ -252,6 +253,7 @@ Look only at these:
 - ax. Spec or tdd `blocked` signals whose cause is a number or a fact that nothing measured (G102, below).
 - ay. Each item of this pass on which you write `類型：中控可決定`, and in a full run each such item of an open `decision(<repo>)` issue that you opened (G103, below).
 - az. Before you write that a release, a tag or a receipt is ready or costs nothing: each input file of the documented command, and the artifact that holds it (G104, below).
+- ba. Each open issue of this repository that an earlier owner answer on record covers by name, number or stated class (G105, below).
 
 ### 5. Find root causes before you act
 
@@ -509,7 +511,7 @@ Do not send push notifications.
 
 These rule groups are read only in the case that they name. Read the file with `Read`; it is in the same folder as this file. The rule numbers stay the same. A step that cites one of these rules with "below" means that file.
 
-- Read `special-desk-decisions.md` (G21, G54, G102, G103) when you write a `中控可決定` item, when a `blocked` signal needs a number that nothing measured, when an open decision issue has a desk answer that you may carry out yourself, when a label-only desk decision waits, or when a blocked signal says that the issue text and the spec or the tests do not agree.
+- Read `special-desk-decisions.md` (G21, G54, G102, G103, G105) when you write a `中控可決定` item, when a `blocked` signal needs a number that nothing measured, when an open decision issue has a desk answer that you may carry out yourself, when a label-only desk decision waits, or when a blocked signal says that the issue text and the spec or the tests do not agree.
 - Read `special-blocked-recheck.md` (G10, G53, G101) when a blocked issue is new or changed, when the blocker of a blocked issue may be closed, or in the stale block sweep.
 - Read `special-release-check.md` (G71, G75, G76, G78, G92, G93, G104) when the queue is empty or each open stage issue waits for a release, when the fix of a user report is in no release, when a paid release run failed, before a `decision` item for a paid step or a tag of a release, and before you write that a release or a receipt is ready or costs nothing.
 - Read `special-split-proposed.md` (G17) when an issue has a split proposed and no child issues.
@@ -529,6 +531,7 @@ Each of these rules is in `special-desk-decisions.md`:
 
 - G102: a number that nothing measured: open the measurement issue.
 - G103: a `中控可決定` item that you write is executed in the same pass.
+- G105: close as not planned an open issue that an earlier owner answer covers.
 
 ### Claim check (G4)
 
@@ -890,7 +893,7 @@ Do not open a `decision` issue for this.
 This rule has limits:
 
 - It applies only to an issue that this run created for a red `main`.
-- Do not add or change a `stage:*`, `agent:*` or `expedite` label on any other issue. G21, G41, G49, G54, G76, G80, G83, G85, G86, G87, G90, G91, G92, G93, G94, G96, G98, G99, G100 and G102 are the only other label changes.
+- Do not add or change a `stage:*`, `agent:*` or `expedite` label on any other issue. G21, G41, G49, G54, G76, G80, G83, G85, G86, G87, G90, G91, G92, G93, G94, G96, G98, G99, G100, G102 and G105 are the only other label changes.
 - When the fix needs a choice between two options, open a `decision` issue as before (step 5).
 
 #### A release blocker (expedite by decision)
