@@ -27,6 +27,9 @@ does what the spec says. Coverage shows the lines that no test runs.
   [exclude](#excludes) with that reason.
 - The value is the covered lines divided by all lines of the counted files,
   times 100, rounded down to two decimals.
+- A line is covered when a test of any test binary runs it. The action
+  merges the binaries itself; see [The order of the test
+  binaries](#the-order-of-the-test-binaries).
 
 ## The baseline
 
@@ -69,12 +72,18 @@ repository's own setup first, as any `test-*` job does.
   them.
 - The action needs `bash`, `jq`, `gh` and `python3` 3.11 or later. The
   GitHub Ubuntu runners have them.
+- The action reads the profile data and the test binaries that
+  `cargo llvm-cov` leaves in `target/llvm-cov-target`, with the `llvm-cov`
+  of the toolchain (`llvm-tools-preview`). Run the action in the same job,
+  after `cargo llvm-cov`. Set the input `llvm-cov-target` when the directory
+  is not in the Cargo target directory.
 - On a pull request the action reads `aw.toml` of the base branch with the
   job's token (`contents: read`).
 - The action writes a report to the job summary: the checks and the ten
   files with the most uncovered lines. It keeps the data as the artifact
-  `coverage` for 30 days: `coverage-summary.json` (the `cargo llvm-cov`
-  output) and `coverage-report.json` (the checks).
+  `coverage` for 30 days: `coverage-summary.json` (the data that the checks
+  use), `coverage-summary-cargo.json` (the `cargo llvm-cov` output) and
+  `coverage-report.json` (the checks).
 
 ## Checks
 
@@ -126,13 +135,57 @@ There is no change when the base commit has no complete `aw-coverage-files`
 data. This is a report only; it fails no check. Read the annotations with
 `gh api repos/<owner/name>/check-runs/<id>/annotations`.
 
-The script is `.github/actions/coverage/check.sh`. It prints the report as
-JSON, so it also runs on a laptop:
+### The order of the test binaries
+
+`cargo llvm-cov` gives all the test binaries to one `llvm-cov` call, sorted
+by path. A function that is in more than one binary has one record in each
+of them, and `llvm-cov` keeps only the record of the first binary. A binary
+that links a function and does not call it has a record with no executed
+line. So a line that a test runs can count as not covered.
+
+The path of a binary contains a hash. The hash changes with each change of
+`Cargo.lock`, of a dependency or of the toolchain. Then the order changes,
+and the value changes with it, with no change of a test. In `kit` the same
+tests gave 98.37 and 98.26, and COV6 failed a pull request that changed
+only `Cargo.lock` (faberline/aw#826). The build cache has no effect.
+
+The action removes this with `.github/actions/coverage/stable.py`, before
+the checks:
+
+- It reads each binary alone with `llvm-cov`.
+- The records that start at the same place in the same file are one group:
+  one function in many binaries, and all the instances of one generic
+  function. The covered lines of a group are the largest value in the group.
+  This is the rule of `llvm-cov` for the instances of a generic function.
+- A file is the sum of its groups. A file keeps the value of
+  `cargo llvm-cov` when that value is larger, so the result is never below
+  the value of `cargo llvm-cov`, in any order.
+- The files and their line counts stay as `cargo llvm-cov` wrote them, so
+  the filters of `cargo llvm-cov` and the excludes stay in effect.
+
+The job log has one line with the number of lines that the merge added. If
+the script cannot run, for example when the directory does not exist, the
+job continues with the value of `cargo llvm-cov` and writes the warning
+`aw-coverage-order`. Then the value can change with the order again.
+
+A repository gets the stable value when it pins the action at an `aw`
+commit that has `stable.py`. The first run on `main` with that commit can
+measure more than before; no run measures less. The baseline, the tolerance
+and the excludes do not change.
+
+### On a laptop
+
+The scripts are `.github/actions/coverage/stable.py` and `check.sh`.
+`check.sh` prints the report as JSON:
 
 ```bash
 cargo llvm-cov --workspace --locked --json --summary-only --output-path target/coverage.json
-bash <aw checkout>/.github/actions/coverage/check.sh target/coverage.json aw.toml
+python3 <aw checkout>/.github/actions/coverage/stable.py target/coverage.json target/llvm-cov-target target/coverage-stable.json
+bash <aw checkout>/.github/actions/coverage/check.sh target/coverage-stable.json aw.toml
 ```
+
+Use the Cargo target directory of the run in place of `target`. On macOS the
+order had no effect in `kit`; on the Linux runners it has.
 
 ## Excludes
 

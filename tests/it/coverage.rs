@@ -621,3 +621,157 @@ fn cov4_passes_exactly_at_line_plus_the_slack_and_warns_one_hundredth_above() {
     assert_eq!(report["measured"], 64.02, "{report}");
     assert_eq!(status(&report, "COV4"), "warn", "{report}");
 }
+
+const STABLE_SCRIPT: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/.github/actions/coverage/stable.py"
+);
+
+/// One function of a test binary: (name, start line, lines, missed lines).
+type Function<'a> = (&'a str, u64, u64, u64);
+
+/// A `llvm-cov-target` directory with a profile data file and one binary for
+/// each entry of `binaries`. `llvm-cov` is a fake that prints the files
+/// `<binary>.export` and `<binary>.report`, which hold what the real tool
+/// prints for the functions of `src/a.rs`.
+fn llvm_cov_target(dir: &Path, binaries: &[(&str, &[Function])]) -> (PathBuf, PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
+    let executable = std::fs::Permissions::from_mode(0o755);
+    let target = dir.join("llvm-cov-target");
+    let deps = target.join("debug/deps");
+    std::fs::create_dir_all(&deps).unwrap();
+    std::fs::write(target.join("x.profdata"), "").unwrap();
+    let file = format!("{}/src/a.rs", dir.display());
+    for (binary, functions) in binaries {
+        let path = deps.join(binary);
+        std::fs::write(&path, "").unwrap();
+        std::fs::set_permissions(&path, executable.clone()).unwrap();
+        let export: Vec<Value> = functions
+            .iter()
+            .map(|(name, start, _, _)| {
+                json!({
+                    "name": name,
+                    "filenames": [file],
+                    "regions": [[start, 1, start + 1, 2, 0, 0, 0, 0]],
+                })
+            })
+            .collect();
+        let export = json!({"data": [{"functions": export}]});
+        std::fs::write(deps.join(format!("{binary}.export")), export.to_string()).unwrap();
+        let mut report = format!(
+            "File '{file}':\nName  Regions  Miss  Cover  Lines  Miss  Cover  Branches  Miss  Cover\n---\n"
+        );
+        for (name, _, lines, missed) in *functions {
+            report.push_str(&format!(
+                "{name}  1  0  100.00%  {lines}  {missed}  0.00%  0  0  0.00%\n"
+            ));
+        }
+        report.push_str("---\nTOTAL  1  0  100.00%  1  0  100.00%  0  0  0.00%\n");
+        std::fs::write(deps.join(format!("{binary}.report")), report).unwrap();
+    }
+    let tool = dir.join("fake-llvm-cov");
+    std::fs::write(
+        &tool,
+        "#!/bin/sh\nif [ \"$1\" = export ]; then cat \"$3.export\"; else cat \"$4.report\"; fi\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&tool, executable).unwrap();
+    (target, tool)
+}
+
+/// The covered lines of `src/a.rs` after stable.py.
+fn stable_covered(dir: &Path, target: &Path, tool: &Path) -> (Output, Value) {
+    let out_path = dir.join("stable.json");
+    let out = Command::new("python3")
+        .arg(STABLE_SCRIPT)
+        .arg(dir.join("summary.json"))
+        .arg(target)
+        .arg(&out_path)
+        .env("LLVM_COV", tool)
+        .output()
+        .unwrap();
+    let summary = std::fs::read(&out_path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or(Value::Null);
+    (out, summary)
+}
+
+#[test]
+fn the_stable_value_does_not_depend_on_the_order_of_the_binaries() {
+    // faberline/aw#826: `f` runs only in the tests of its own crate and `g`
+    // only in the other binary. llvm-cov keeps the record of the first
+    // binary, so cargo llvm-cov sees 6 or 4 covered lines of 10.
+    let own: &[Function] = &[("f", 1, 6, 0), ("g", 20, 4, 4)];
+    let other: &[Function] = &[("f", 1, 6, 6), ("g", 20, 4, 0)];
+    for (name, cargo, first, second) in [
+        ("stable-order-1", 6, own, other),
+        ("stable-order-2", 4, other, own),
+    ] {
+        let dir = workspace(name, &[("src/a.rs", 10, cargo), ("src/b.rs", 5, 5)]);
+        let (target, tool) = llvm_cov_target(&dir, &[("it-1aaa", first), ("it-2bbb", second)]);
+        let (out, summary) = stable_covered(&dir, &target, &tool);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let data = &summary["data"][0];
+        assert_eq!(data["files"][0]["summary"]["lines"]["covered"], 10);
+        assert_eq!(data["files"][0]["summary"]["lines"]["count"], 10);
+        assert_eq!(data["files"][0]["summary"]["lines"]["percent"], 100.0);
+        assert_eq!(data["files"][1]["summary"]["lines"]["covered"], 5);
+        assert_eq!(data["totals"]["lines"]["covered"], 15);
+        assert_eq!(data["totals"]["lines"]["count"], 15);
+        assert_eq!(data["aw_stable_lines"]["raised_lines"], 10 - cargo);
+    }
+}
+
+#[test]
+fn the_instances_of_a_generic_function_are_one_group() {
+    // Two instances start at the same place: the group has the lines of the
+    // best instance, not the sum.
+    let dir = workspace("stable-generic", &[("src/a.rs", 8, 2)]);
+    let functions: &[Function] = &[("f::<u8>", 1, 8, 6), ("f::<u16>", 1, 8, 3)];
+    let (target, tool) = llvm_cov_target(&dir, &[("it-1aaa", functions)]);
+    let (out, summary) = stable_covered(&dir, &target, &tool);
+    assert!(out.status.success());
+    assert_eq!(
+        summary["data"][0]["files"][0]["summary"]["lines"]["covered"],
+        5
+    );
+}
+
+#[test]
+fn the_stable_value_is_never_below_the_value_of_cargo_llvm_cov() {
+    // The binaries that the script finds can be fewer than those of cargo
+    // llvm-cov, for example without the trybuild binaries.
+    let dir = workspace("stable-floor", &[("src/a.rs", 10, 9)]);
+    let functions: &[Function] = &[("f", 1, 6, 2)];
+    let (target, tool) = llvm_cov_target(&dir, &[("it-1aaa", functions)]);
+    let (out, summary) = stable_covered(&dir, &target, &tool);
+    assert!(out.status.success());
+    let data = &summary["data"][0];
+    assert_eq!(data["files"][0]["summary"]["lines"]["covered"], 9);
+    assert_eq!(data["aw_stable_lines"]["raised_lines"], 0);
+    assert_eq!(data["aw_stable_lines"]["below_files"], 1);
+}
+
+#[test]
+fn stable_py_fails_without_profile_data_or_binaries() {
+    let dir = workspace("stable-none", &[("src/a.rs", 10, 9)]);
+    let (target, tool) = llvm_cov_target(&dir, &[]);
+    let (out, summary) = stable_covered(&dir, &target, &tool);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("no binary"));
+    assert_eq!(summary, Value::Null);
+
+    std::fs::remove_file(target.join("x.profdata")).unwrap();
+    let (out, _) = stable_covered(&dir, &target, &tool);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains(".profdata"));
+
+    let (out, _) = stable_covered(&dir, &dir.join("absent"), &tool);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("not a directory"));
+}
