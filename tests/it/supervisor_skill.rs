@@ -27,7 +27,7 @@ fn special_files() -> Vec<String> {
 fn every_separate_file_is_named_in_the_main_file_and_exists() {
     let main = read("SKILL.md");
     let files = special_files();
-    assert_eq!(files.len(), 4, "{files:?}");
+    assert_eq!(files.len(), 5, "{files:?}");
     for name in &files {
         assert!(main.contains(&format!("`{name}`")), "{name} is not named");
     }
@@ -91,8 +91,11 @@ fn the_rules_of_issue_846_have_a_step_and_only_the_measurement_has_a_prompt_sent
     let prompt = read("ROUTINE-PROMPT.md");
 
     // A number that nothing measured.
+    let release = read("special-release-check.md");
+    assert!(main.contains("`special-desk-decisions.md` (G21, G54, G102, G103)"));
+    assert!(main.contains("`special-release-check.md` (G75, G104)"));
     let rule = rule_of(
-        &main,
+        &decisions,
         "### A number that nothing measured: open the measurement issue (G102)",
     );
     for text in [
@@ -126,7 +129,7 @@ fn the_rules_of_issue_846_have_a_step_and_only_the_measurement_has_a_prompt_sent
 
     // An item that the supervisor writes is executed in the same pass.
     let rule = rule_of(
-        &main,
+        &decisions,
         "### A `中控可決定` item that you write is executed in the same pass (G103)",
     );
     for text in [
@@ -146,12 +149,12 @@ fn the_rules_of_issue_846_have_a_step_and_only_the_measurement_has_a_prompt_sent
     }
     // The close as not planned stays outside G54: this pull request does not widen it.
     assert!(decisions.contains("or a close of an issue that is not split or replaced"));
-    assert!(decisions.contains("the close is a desk line (G103 in `SKILL.md`)"));
+    assert!(decisions.contains("the close is a desk line (G103, below)"));
     assert!(!prompt.contains("Under G103 of the skill only:"));
 
     // Each input of a release command has an artifact.
     let rule = rule_of(
-        &main,
+        &release,
         "### Each input of a release command has an artifact (G104)",
     );
     for text in [
@@ -169,7 +172,10 @@ fn the_rules_of_issue_846_have_a_step_and_only_the_measurement_has_a_prompt_sent
     ] {
         assert!(rule.contains(text), "G104 does not say: {text}");
     }
-    let g75 = rule_of(&main, "### Two free checks before a release decision (G75)");
+    let g75 = rule_of(
+        &release,
+        "### Two free checks before a release decision (G75)",
+    );
     assert!(g75.contains("(G104, below)"));
     assert!(!prompt.contains("Under G104 of the skill only:"));
     assert!(prompt.contains("G103 and G104 add no write: they need no new sentence."));

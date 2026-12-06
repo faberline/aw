@@ -95,7 +95,7 @@ So in each run, after step 4, do this sweep over all of them.
      - No release issue is open: post one comment: the fix and its merge time, the newest tag, and `merged, not in a tag`. When an open `decision` item asks for that tag, link it. Write the same on the board. The supervisor of that repository opens the release issue (G97, G98).
      - The release issue is closed as completed and the tag still does not hold the fix: the pin check of G10 says what is missing.
      - The newest tag holds each fix and this repository pins an older release: G101 (below) points the wait at the open re-pin issue.
-   - The closed blocker is a measurement issue of G102, and the issue body or the signal says that a person accepts the measured value: keep `blocked`, and open the acceptance item as G102 in `SKILL.md` says ("After the measurement").
+   - The closed blocker is a measurement issue of G102, and the issue body or the signal says that a person accepts the measured value: keep `blocked`, and open the acceptance item as G102 in `special-desk-decisions.md` says ("After the measurement").
    - Every named blocker is `closed` with `state_reason=completed`: remove `blocked` (label only), keep the `stage:*` label, and post one comment with each blocker number and its `closed_at`.
    - A blocker is `closed` with `state_reason=not_planned`: read its `split` signal or its closing comment and find the issues that replace it. Post one comment `now waits for #X, #Y` and keep `blocked`. When no replacement exists, do not write to the issue: put it on the status board as needing a decision.
    - A blocker is open: leave it.
