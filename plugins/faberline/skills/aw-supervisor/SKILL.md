@@ -126,6 +126,7 @@ The routine prompt must list the G94 label write; without it, G94 does not run, 
 Another exception: G99 (below) lets you add `stage:spec`, `agent:claude` and, when the issue has no priority, the priority label of its parent to a new open issue that a worker run opened.
 The routine prompt must list the G99 label writes; without them, G99 does not run, and the label change goes to the desk.
 G95 (a yanked crate version) adds no write: it opens one issue in `<target>` and labels it under G85, and it opens or updates one `pipeline(yanked)` issue in faberline/aw.
+G101 (a release tag that holds a fix) adds no write: its `Waits for:` edit is a G54 write.
 G97 (a merged release preparation with no tag) adds no write: it opens one `decision(<repo>)` issue of type `需要使用者`.
 Another exception: G98 (below) lets you add `stage:spec`, `agent:claude`, `p1` and, when a waiting issue has `expedite`, `expedite` to the one release issue that you open for a merged fix that an issue of another repository waits for.
 The routine prompt must list the G98 label writes; without them, the issue has no labels and the label change goes to the desk.
@@ -244,6 +245,7 @@ Look only at these:
 - at. In a full run: fixes merged after the newest tag that an `expedite` or `p1` issue of another repository waits for (G98, below).
 - au. In a full run, and in each run whose check line has an `unlabelled_new=` value that is not `none`: open issues with no `stage:*` label that a worker run opened less than 24 hours ago (G99, below).
 - av. Spec or tdd `blocked` signals that prove a false premise in a criterion that a worker run wrote on a tracking or gap issue (G100, below).
+- aw. In a full run and in the G53 sweep: for a `blocked` issue that waits for closed issues of another repository, whether its newest release tag holds their merge commits (G101, below).
 
 ### 5. Find root causes before you act
 
@@ -498,7 +500,7 @@ Do not send push notifications.
 These rule groups are read only in the case that they name. Read the file with `Read`; it is in the same folder as this file. The rule numbers stay the same. A step that cites one of these rules with "below" means that file.
 
 - Read `special-desk-decisions.md` (G21, G54) when an open decision issue has a desk answer that you may carry out yourself, when a label-only desk decision waits, or when a blocked signal says that the issue text and the spec or the tests do not agree.
-- Read `special-blocked-recheck.md` (G10, G53) when a blocked issue is new or changed, when the blocker of a blocked issue may be closed, or in the stale block sweep.
+- Read `special-blocked-recheck.md` (G10, G53, G101) when a blocked issue is new or changed, when the blocker of a blocked issue may be closed, or in the stale block sweep.
 - Read `special-split-proposed.md` (G17) when an issue has a split proposed and no child issues.
 - Read `special-tdd-blocked-spec.md` (G16, G31) when a tdd issue is blocked on an incomplete spec, or a spec blocked signal needs a same-round answer.
 

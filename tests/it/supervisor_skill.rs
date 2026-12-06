@@ -65,7 +65,46 @@ fn each_rule_number_is_defined_once() {
         assert_eq!(at.len(), 1, "G{n} is defined in {at:?}");
     }
     let all: Vec<u32> = found.keys().copied().collect();
-    assert_eq!(all, (1..=100).collect::<Vec<u32>>());
+    assert_eq!(all, (1..=101).collect::<Vec<u32>>());
+}
+
+#[test]
+fn the_rule_for_a_release_tag_that_holds_a_fix_has_a_step_and_no_new_prompt_sentence() {
+    // faberline/aw#841.
+    let main = read("SKILL.md");
+    let steps = &main
+        [main.find("### 4. Find problems").unwrap()..main.find("### 5. Find root causes").unwrap()];
+    assert!(steps.contains("(G101, below)"));
+    assert!(main.contains("`special-blocked-recheck.md` (G10, G53, G101)"));
+    assert!(main.contains("G101 (a release tag that holds a fix) adds no write"));
+    let file = read("special-blocked-recheck.md");
+    let start = file
+        .find("### A release tag that holds a fix is read, not asked (G101)")
+        .expect("the G101 rule");
+    let rule = &file[start..];
+    for text in [
+        "faberline/aw#841",
+        "`merge_commit_sha` of the merged pull request that closes it",
+        "compare/<merge commit>...<tag>",
+        "when `behind_by` is 0 and the status is `ahead` or `identical`",
+        "Read the release that `<target>` pins",
+        "title starts with `release: publish` (G98)",
+        "`no open release issue`",
+        "the issue now waits for the open re-pin issue of `<target>`",
+        "Never write \"waits for the desk\"",
+        "The body edit is a G54 write",
+        "send the item to the desk as a `中控可決定` item, with the exact new line",
+        "Change no label under this rule.",
+        "Change no test, threshold, coverage line or timeout.",
+        "The routine prompt needs no new sentence.",
+    ] {
+        assert!(rule.contains(text), "G101 does not say: {text}");
+    }
+    assert!(read("special-desk-decisions.md").contains("G44, G52, G101)"));
+    let prompt = read("ROUTINE-PROMPT.md");
+    assert!(prompt.contains("edit the `Waits for:` line in the body of a dependent issue;"));
+    assert!(!prompt.contains("Under G101 of the skill only:"));
+    assert!(prompt.contains("Since faberline/aw#841"));
 }
 
 #[test]
