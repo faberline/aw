@@ -1,4 +1,4 @@
-# aw-supervisor: Execute a desk decision: G21 and G54
+# aw-supervisor: Execute a desk decision: G21, G54, G102 and G103
 
 This file is part of the `aw-supervisor` skill. `SKILL.md` says when to read it.
 The rules keep their numbers and their text. The Extra rules of `SKILL.md` apply to them.
@@ -93,7 +93,7 @@ Apply G54 to an item only when all of these are true:
 
 1. The item has the type `類型：中控可決定` (step 8), and no case of the "never in G54" list applies.
 2. The item has a recommended option.
-   It is the recommendation of the stage run (G20), the one option that a rule of this skill gives (G10, G16, G17, G38, G44, G52, G101), or your own recommendation after you verified each fact (step 7, G9, G14).
+   It is the recommendation of the stage run (G20), the one option that a rule of this skill gives (G10, G16, G17, G38, G44, G52, G101, G102), or your own recommendation after you verified each fact (step 7, G9, G14).
    When the item has two options, take the recommended one (the first one, G3).
    Do not take the other option.
 3. Each write of its `執行清單` is in `<target>` and is on the list of allowed writes below.
@@ -105,6 +105,7 @@ When check 4 fails, G54 does not run: open the `decision` issue as before.
 
 The item can be one that you find in this pass, or one in an open `decision(<repo>)` issue that this supervisor opened in an earlier pass.
 For an item of this pass, open no `decision` issue.
+Do not write the item with its `執行清單` and then stop: G103 (below) says how you mark each line, execute your lines and send only the other lines to the desk.
 
 #### Allowed writes, in `<target>` only
 
@@ -115,6 +116,7 @@ For an item of this pass, open no `decision` issue.
   When the parent body has a section `Common rules`, copy that section into each child, word for word. Do not shorten it and do not rewrite it.
   Do not set a milestone on a child. Write `milestone 未設定` and the milestone of the parent on the board line of the child.
 - Edit the `Waits for:` line in the body of an issue that depends on the parent or on a replaced issue, so it names the replacements. Change only that line. The same edit points a wait at an open release issue (G53) or at the open re-pin issue of `<target>` (G101).
+- Create the one measurement issue that a blocked issue waits for, with its labels, and add its number to the `Waits for:` line of the blocked issue (G102, below).
 - Remove or add the label `blocked`, and add or change one `stage:*` label (as in G21 and G38).
 - Post a comment.
 - Close a parent that is split or replaced, as not planned (`state=closed`, `state_reason=not_planned`).
@@ -133,7 +135,7 @@ These limits do not change:
 - a change to a ruleset, a setting, a secret, a workflow file, a routine or a schedule;
 - a weaker test, threshold, timeout or coverage ratchet (G45), also a deleted, skipped or ignored test. A test that a reference test replaces is a class that the desk can decide (G59); you still do not execute it;
 - a choice of product direction: scope, an acceptance criterion, a frozen contract, or two valid designs with no clear recommendation (G57 says when a choice of direction with a recommended option is not such a choice);
-- a close of an issue as completed, or a close of an issue that is not split or replaced (the finished parent of G13 stays with the desk). The one exception is G60: every acceptance criterion already holds on the default branch;
+- a close of an issue as completed, or a close of an issue that is not split or replaced (the finished parent of G13 stays with the desk). The one exception is G60: every acceptance criterion already holds on the default branch. A close as not planned that an earlier owner answer covers is in this limit too: the close is a desk line (G103, below);
 - a priority label change on an existing issue (G36) and the `expedite` label for a release blocker (G28). The `p0` of a G47 advisory issue is not in this limit: G47 allows it. The `p1` and `expedite` of G76 and G93 are not in this limit either;
 - a write in another repository. The one exception is the faberline/aw decision issue.
 
@@ -152,7 +154,7 @@ Test only the option that you execute, not the later decision:
 
 When the three are true, the item is `類型：中控可決定`. Execute it under G54 in this pass:
 
-- The later decision stays open as its own item. When it needs the owner (money, a cost to accept, a change of direction), open or keep one `decision(<repo>)` item of type `類型：需要使用者` for it only, with `needs-human` (search first, G15). When the measurement does not exist yet, write `cost: not measured` and the sibling that will measure it (G9).
+- The later decision stays open as its own item. When it needs the owner (money, a cost to accept, a change of direction), open or keep one `decision(<repo>)` item of type `類型：需要使用者` for it only, with `needs-human` (search first, G15). When the measurement does not exist yet, write `cost: not measured` and the sibling that will measure it (G9). When no sibling measures it, G102 (below) opens the measurement issue.
 - Create the child that waits with `blocked`, and a numbered `Waits for:` line alone on its line (G38): `Waits for: #<m>` for the sibling that measures, and `Waits for: faberline/aw#<n>` for the decision issue. Create the sibling and the decision first, so the numbers exist. A line with no number is a spec gap (G38).
 - After the children exist, post one comment on the decision issue that names the child that waits for it.
 - Do not write "the desk executes" or "the supervisor does not execute" for the split because of the later decision.
@@ -235,3 +237,72 @@ Record each executed item:
 
 - on the status board under `這一輪做了什麼`, with the links;
 - when the item came from an open `decision` issue: one comment there that starts with `executed by supervisor`, then close it as G21 says. When some items of that issue stay open, do not close it, and say which items wait and for whom.
+
+### A number that nothing measured: open the measurement issue (G102)
+
+A spec or tdd run can report `blocked` because the next step needs a number or a fact that nothing measured. The option "measure first" needs no owner and no desk: it accepts nothing (evidence, 2026-12-06: faberline/aw#846. faberline/aw#843 for faberline/lumen#666 had the type `類型：需要使用者` and `needs-human` for about 80 minutes, because the issue body said that the desk accepts the measured cost. faberline/aw#849 for faberline/rsqlite#196 had the type `類型：中控可決定` and a list that the supervisor did not execute. The desk opened faberline/lumen#705 and faberline/rsqlite#229 by hand).
+
+Use this rule when all of these are true. Read each fact in this pass (G14, G19, G24):
+
+1. An open issue of `<target>` has `blocked`, and its newest aw signal is a spec or tdd `blocked` signal.
+2. The cause is a number or a fact that is not measured: no file on the default branch, no run and no job log that a routine can read gives it. Examples: a memory cost, a size, a duration, the line numbers of the lines with no coverage. Search first (step 7). Write `not measured` and what you read (G9).
+3. The recommended option is "open one issue that makes the measurement, and the blocked issue waits for that issue". It is the option of the signal, or your own option.
+4. The measurement keeps every acceptance criterion, costs no money (no paid run, no `workflow_dispatch`, no node pool, no quota), makes no tag and does not change the product direction (G62). It changes no test, threshold, coverage line or timeout. A step that only records or prints a value is such a measurement.
+5. No open issue of `<target>` makes the same measurement (G43). When one exists, use it: do steps 8 to 11 with its number, and open nothing.
+
+Then the item is `類型：中控可決定`, and it is a G54 item.
+These words in the issue body or in the signal do not make it `類型：需要使用者`: "the desk accepts", "the owner accepts", "do not start before the cost is accepted". They name the later decision. The option "measure first" accepts nothing and spends nothing (G54, "A child that waits for a later decision").
+
+Execute it in the same pass. Open no `decision` issue, and add no `needs-human`. Do the checks of "Before you write" (G54) first. In this rule, the waiting issue is the blocked issue of check 1.
+
+6. Open one issue in `<target>`. Write the body to a file and post it from that file (G26). The body has:
+   - one first line `supervisor <repo>, <date>:` with the link of the waiting issue and of its signal comment;
+   - what the issue measures, the fixed conditions of the measurement, and the place where the result is recorded: a file on the default branch or a line of a job log, which a later run can read;
+   - `Waits for: none`, alone on its line;
+   - these acceptance criteria: the result is recorded in the named place, with the command that made it; no public interface, wire format or stored format changes; no test, threshold, coverage line or timeout changes; no paid run and no tag.
+7. Add the labels `stage:spec`, `agent:claude` and the priority label of the waiting issue (`p2` when it has none). Do not add `expedite` under this rule: G94 adds it when the waiting issue has it. Read the issue back (G26).
+8. Edit the body of the waiting issue. Add one line `Waits for: #<number>`, alone on its line. When the body has the line `Waits for: none`, replace that line. When the body has a `Waits for:` line with other prerequisites, keep that line and add the new line below it. Change only that line, and read the body back (G26).
+9. Keep `blocked` on the waiting issue. Change none of its labels.
+10. Post one comment on the waiting issue: `supervisor <repo>, <date>: waits for #<number>, which measures <the thing> (G102). The acceptance of the measured value is a later decision.`
+11. Write one line on the board under `這一輪做了什麼`, with the links of the two issues. Then do G94 for the new `Waits for:` line.
+
+#### After the measurement
+
+When the measurement issue is closed as completed, read the recorded value in that pass (G52). Then pick one:
+
+- **No person must accept the value.** The run only needed the fact, for example the line numbers. G53 removes `blocked`. The comment says where the value is.
+- **The issue body or the signal says that a person accepts the value.** Do not remove `blocked` under G53. In the same pass, open one `decision(<repo>)` item for the acceptance only (search first, G15). It gives the value, the command that made it and the link of the place where it is recorded. Its type is `類型：中控可決定` when the acceptance of the value costs no money and does not change the product direction (G62). Its type is `類型：需要使用者`, with `needs-human`, only when the value costs money or changes the product direction, for example when it is above a limit that the owner set. Set the line of the waiting issue to `Waits for: faberline/aw#<n>`. Do not accept the value yourself: that is a choice ("Never in G54").
+
+This rule has limits:
+
+- Open at most one measurement issue for one waiting issue, and at most 3 in one run.
+- When the measurement itself needs a paid run or another paid resource, do not use this rule. The item is `類型：需要使用者`, with the number in TWD or `cost: not measured` (G9).
+- Make no write in another repository under this rule.
+- Never start a paid run, dispatch a workflow or push a tag under this rule.
+
+The routine prompt must list the G102 write, with the `G102` sentence of `ROUTINE-PROMPT.md`. Without that sentence, open the issue with the existing issue create and label it under G85 in the same pass (`stage:spec`, `agent:claude`, and `p1` or `p2`). Send the priority label to the desk as a `中控可決定` item only when the waiting issue has `p0` or `p3`. The line edit of step 8 uses the existing `G54` sentence.
+
+### A `中控可決定` item that you write is executed in the same pass (G103)
+
+G54 says that you execute a `類型：中控可決定` item that has a recommended option and only allowed writes. The supervisor still wrote such an item, with the type, the recommended option and the `執行清單`, and then stopped. The desk executed the list one hour later (evidence, 2026-12-06: faberline/aw#846. faberline/aw#849 for faberline/rsqlite#196: a new issue in `<target>` and one `Waits for:` line. faberline/aw#851 for faberline/rsqlite#210: one comment, two label removals and a close as not planned, with the owner answer of faberline/aw#760 on record).
+
+Use this rule each time you write `類型：中控可決定` on an item of this pass, before you post anything. Use it again in each full run for each item of an open `decision(<repo>)` issue that this supervisor opened.
+
+1. Write the `執行清單` of the recommended option with one write on each line. A line that has two writes becomes two lines.
+2. At the end of each line, write who does it:
+   - `（supervisor：G<n>）`, with the rule that allows the write: the list of allowed writes of G54, or a rule that has a write of its own (for example G21, G53, G79, G83, G85 or G102) whose checks pass and whose sentence is in the routine prompt.
+   - `（中控：<the rule or the missing sentence that stops you>）`, for example `（中控："Never in G54"，關閉沒有 split 或 replace 的 issue）` or `（中控：routine prompt 沒有 G90 句子）`.
+   No line stays without one of the two. "Not sure" is not a rule: read the list of allowed writes of G54 and the routine prompt again.
+3. **Each line is a supervisor line.** Execute the list in this pass, with the checks, the order, the limits and the record of G54. Open no `decision` issue. Then post the result: one comment on the issue of `<target>` that names each write, and one board line under `這一輪做了什麼` with the links.
+4. **Some lines are desk lines.** Execute the supervisor lines in this pass, but only those that leave the issue in a correct state while the desk lines wait. Do not remove `blocked`, and do not set a `stage:*` label, when a run can then claim the issue before the desk does the rest: such a line becomes a desk line with the words `等前一行`. Then open one `decision(<repo>)` item of type `類型：中控可決定` that has only the lines that are left. For each of them it gives the exact write and the rule that stops you. Under `## 已執行` it lists each write that you made, with its link.
+5. An earlier answer of the owner or of the desk that covers the item is a fact on record. It is not a new question (G74). It does not make the item `類型：需要使用者`, and it does not change who does a line.
+
+A posted item whose lines are all supervisor lines is an error of the pass. When you find one in an open `decision(<repo>)` issue, execute it, post `executed by supervisor` and close the issue as G54 says.
+
+These lines are desk lines:
+
+- A close as not planned of an issue that is not split or replaced, also when an earlier owner answer covers it ("Never in G54"; evidence: faberline/aw#851). Post the comment, keep `blocked` and the stage label, and give the close to the desk. After the close, G83 removes the labels.
+- A close as completed, except under G60 and G90.
+- Each other line of the "Never in G54" list, and each write in another repository, except under G79.
+
+This rule adds no write, and the routine prompt needs no new sentence for it.

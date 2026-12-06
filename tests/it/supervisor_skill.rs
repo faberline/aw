@@ -27,7 +27,7 @@ fn special_files() -> Vec<String> {
 fn every_separate_file_is_named_in_the_main_file_and_exists() {
     let main = read("SKILL.md");
     let files = special_files();
-    assert_eq!(files.len(), 4, "{files:?}");
+    assert_eq!(files.len(), 5, "{files:?}");
     for name in &files {
         assert!(main.contains(&format!("`{name}`")), "{name} is not named");
     }
@@ -65,7 +65,148 @@ fn each_rule_number_is_defined_once() {
         assert_eq!(at.len(), 1, "G{n} is defined in {at:?}");
     }
     let all: Vec<u32> = found.keys().copied().collect();
-    assert_eq!(all, (1..=101).collect::<Vec<u32>>());
+    assert_eq!(all, (1..=104).collect::<Vec<u32>>());
+}
+
+/// The text of one rule of `SKILL.md`, from its heading to the next rule.
+fn rule_of(main: &str, heading: &str) -> String {
+    let start = main
+        .find(heading)
+        .unwrap_or_else(|| panic!("no rule: {heading}"));
+    let rest = &main[start..];
+    let end = rest[4..].find("\n### ").map_or(rest.len(), |i| i + 4);
+    rest[..end].to_string()
+}
+
+#[test]
+fn the_rules_of_issue_846_have_a_step_and_only_the_measurement_has_a_prompt_sentence() {
+    // faberline/aw#846.
+    let main = read("SKILL.md");
+    let steps = &main
+        [main.find("### 4. Find problems").unwrap()..main.find("### 5. Find root causes").unwrap()];
+    for rule in ["(G102, below)", "(G103, below)", "(G104, below)"] {
+        assert!(steps.contains(rule), "step 4 does not name {rule}");
+    }
+    let decisions = read("special-desk-decisions.md");
+    let prompt = read("ROUTINE-PROMPT.md");
+
+    // A number that nothing measured.
+    let release = read("special-release-check.md");
+    assert!(main.contains("`special-desk-decisions.md` (G21, G54, G102, G103)"));
+    assert!(main.contains("`special-release-check.md` (G71, G75, G76, G78, G92, G93, G104)"));
+    // Each rule that is in a separate file since this change has one pointer line in the main file.
+    for pointer in [
+        "- G71: an empty queue is not `正常`.",
+        "- G75: two free checks before a release decision.",
+        "- G76: `p1` and `expedite` for an issue that an approved release step waits for.",
+        "- G78: a merged fix of a user report that no release holds.",
+        "- G92: the paid workflow has the test environment, the render check and the failure log.",
+        "- G93: the cause of a failed paid release run gets `expedite`.",
+        "- G104: each input of a release command has an artifact.",
+        "- G102: a number that nothing measured: open the measurement issue.",
+        "- G103: a `中控可決定` item that you write is executed in the same pass.",
+    ] {
+        assert!(main.contains(pointer), "no pointer line: {pointer}");
+    }
+    for heading in [
+        "### An empty queue is not `正常` (G71)",
+        "### `p1` and `expedite` for an issue that an approved release step waits for (G76)",
+        "### A merged fix of a user report that no release holds (G78)",
+        "### The paid workflow has the test environment, the render check and the failure log (G92)",
+        "### The cause of a failed paid release run gets `expedite` (G93)",
+    ] {
+        assert!(
+            release.contains(heading),
+            "not in the release file: {heading}"
+        );
+    }
+    // RH5 of `aw repo check`: the main file stays well below 262144 bytes.
+    assert!(main.len() < 240_000, "SKILL.md has {} bytes", main.len());
+    let rule = rule_of(
+        &decisions,
+        "### A number that nothing measured: open the measurement issue (G102)",
+    );
+    for text in [
+        "faberline/aw#843",
+        "its newest aw signal is a spec or tdd `blocked` signal",
+        "Then the item is `類型：中控可決定`, and it is a G54 item.",
+        "do not make it `類型：需要使用者`: \"the desk accepts\"",
+        "Open no `decision` issue, and add no `needs-human`.",
+        "`Waits for: none`, alone on its line",
+        "`stage:spec`, `agent:claude` and the priority label of the waiting issue",
+        "Add one line `Waits for: #<number>`, alone on its line.",
+        "Keep `blocked` on the waiting issue.",
+        "Post one comment on the waiting issue",
+        "The acceptance of the measured value is a later decision.",
+        "only when the value costs money or changes the product direction",
+        "Do not accept the value yourself",
+        "no test, threshold, coverage line or timeout changes",
+        "Never start a paid run, dispatch a workflow or push a tag under this rule.",
+        "label it under G85 in the same pass",
+    ] {
+        assert!(rule.contains(text), "G102 does not say: {text}");
+    }
+    assert!(main.contains("Another exception: G102 (below)"));
+    assert!(main.contains(
+        "The words \"the desk accepts\" in an issue body do not make an item `需要使用者`."
+    ));
+    assert!(decisions.contains("Create the one measurement issue that a blocked issue waits for"));
+    assert!(read("special-blocked-recheck.md").contains("a measurement issue of G102"));
+    assert!(prompt.contains("Under G102 of the skill only:"));
+    assert!(prompt.contains("G85, G98 or G102 below)"));
+
+    // An item that the supervisor writes is executed in the same pass.
+    let rule = rule_of(
+        &decisions,
+        "### A `中控可決定` item that you write is executed in the same pass (G103)",
+    );
+    for text in [
+        "faberline/aw#849",
+        "faberline/aw#851",
+        "one write on each line",
+        "`（supervisor：G<n>）`",
+        "`（中控：<the rule or the missing sentence that stops you>）`",
+        "Open no `decision` issue. Then post the result",
+        "that has only the lines that are left",
+        "the exact write and the rule that stops you",
+        "A posted item whose lines are all supervisor lines is an error of the pass.",
+        "A close as not planned of an issue that is not split or replaced, also when an earlier owner answer covers it",
+        "This rule adds no write",
+    ] {
+        assert!(rule.contains(text), "G103 does not say: {text}");
+    }
+    // The close as not planned stays outside G54: this pull request does not widen it.
+    assert!(decisions.contains("or a close of an issue that is not split or replaced"));
+    assert!(decisions.contains("the close is a desk line (G103, below)"));
+    assert!(!prompt.contains("Under G103 of the skill only:"));
+
+    // Each input of a release command has an artifact.
+    let rule = rule_of(
+        &release,
+        "### Each input of a release command has an artifact (G104)",
+    );
+    for text in [
+        "faberline/aw#850",
+        "`acceptance.json`",
+        "List each input file",
+        "actions/runs/<run id>/artifacts",
+        "an `upload-artifact` step whose `path` holds the file",
+        "Do not guess from the name of an artifact.",
+        "`<file>：沒有 artifact`",
+        "Do not write \"ready\", \"costs nothing\"",
+        "a number in TWD, or `cost: not measured` (G9)",
+        "Never dispatch a workflow, start a paid run or make a tag under this rule.",
+        "This rule adds no write",
+    ] {
+        assert!(rule.contains(text), "G104 does not say: {text}");
+    }
+    let g75 = rule_of(
+        &release,
+        "### Two free checks before a release decision (G75)",
+    );
+    assert!(g75.contains("(G104, below)"));
+    assert!(!prompt.contains("Under G104 of the skill only:"));
+    assert!(prompt.contains("G103 and G104 add no write: they need no new sentence."));
 }
 
 #[test]
@@ -100,7 +241,7 @@ fn the_rule_for_a_release_tag_that_holds_a_fix_has_a_step_and_no_new_prompt_sent
     ] {
         assert!(rule.contains(text), "G101 does not say: {text}");
     }
-    assert!(read("special-desk-decisions.md").contains("G44, G52, G101)"));
+    assert!(read("special-desk-decisions.md").contains("G44, G52, G101, G102)"));
     let prompt = read("ROUTINE-PROMPT.md");
     assert!(prompt.contains("edit the `Waits for:` line in the body of a dependent issue;"));
     assert!(!prompt.contains("Under G101 of the skill only:"));
@@ -133,7 +274,7 @@ fn the_core_pin_reason_has_a_pass_step_and_a_rule() {
     assert!(main.contains("#### A cancelled check on the newest head"));
     let prompt = read("ROUTINE-PROMPT.md");
     assert!(prompt.contains("Under G94 of the skill only:"));
-    assert!(prompt.contains("G93, G94, G96, G98, G99 or G100 above)"));
+    assert!(prompt.contains("G93, G94, G96, G98, G99, G100 or G102 above)"));
     assert!(prompt.contains("with the conclusion `cancelled` on its newest head"));
 }
 
@@ -149,7 +290,8 @@ fn the_rules_of_issue_824_have_a_step_a_field_and_a_prompt_sentence() {
     assert!(steps.contains("`expedite_blockers=` value that is not `none`"));
     assert!(steps.contains("(G96, below)"));
     assert!(main.contains("less than 72 hours away, or it is past"));
-    assert!(main.contains("the queue is also empty for this rule"));
+    // G71 is in the release rule file since faberline/aw#846.
+    assert!(read("special-release-check.md").contains("the queue is also empty for this rule"));
     assert!(main.contains("### A required check that fails again after `ready` (G96)"));
     let prompt = read("ROUTINE-PROMPT.md");
     assert!(prompt.contains("add the label `expedite` to the open re-pin issue"));
@@ -196,13 +338,13 @@ fn the_rule_for_a_new_worker_issue_has_a_step_a_field_and_a_prompt_sentence() {
     assert!(steps.contains("(G99, below)"));
     assert!(main.contains("### A new issue that a worker run opened with no stage label (G99)"));
     assert!(main.contains("Another exception: G99 (below)"));
-    assert!(main.contains("G98, G99 and G100 are the only other label changes"));
+    assert!(main.contains("G98, G99, G100 and G102 are the only other label changes"));
     assert!(main.contains("Label at most 10 issues in one pass under this rule."));
     assert!(main.contains("<!-- aw:unlabelled held=<n>,<n> -->"));
     assert!(main.contains("A younger issue that a worker run opened does not wait for this age"));
     let prompt = read("ROUTINE-PROMPT.md");
     assert!(prompt.contains("Under G99 of the skill only:"));
-    assert!(prompt.contains("G96, G98, G99 or G100 above)"));
+    assert!(prompt.contains("G96, G98, G99, G100 or G102 above)"));
 }
 
 #[test]
@@ -234,7 +376,7 @@ fn the_rule_for_a_false_worker_criterion_has_a_step_and_a_prompt_sentence() {
     assert!(read("special-desk-decisions.md").contains("see G100 in `SKILL.md`"));
     let prompt = read("ROUTINE-PROMPT.md");
     assert!(prompt.contains("Under G100 of the skill only:"));
-    assert!(prompt.contains("G98, G99 or G100 above)"));
+    assert!(prompt.contains("G98, G99, G100 or G102 above)"));
     // faberline/aw#839: a tdd `blocked` signal, and the spec run that must block.
     assert!(steps.contains("Spec or tdd `blocked` signals"));
     for text in [
