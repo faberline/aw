@@ -65,7 +65,7 @@ fn each_rule_number_is_defined_once() {
         assert_eq!(at.len(), 1, "G{n} is defined in {at:?}");
     }
     let all: Vec<u32> = found.keys().copied().collect();
-    assert_eq!(all, (1..=104).collect::<Vec<u32>>());
+    assert_eq!(all, (1..=105).collect::<Vec<u32>>());
 }
 
 /// The text of one rule of `SKILL.md`, from its heading to the next rule.
@@ -92,7 +92,7 @@ fn the_rules_of_issue_846_have_a_step_and_only_the_measurement_has_a_prompt_sent
 
     // A number that nothing measured.
     let release = read("special-release-check.md");
-    assert!(main.contains("`special-desk-decisions.md` (G21, G54, G102, G103)"));
+    assert!(main.contains("`special-desk-decisions.md` (G21, G54, G102, G103, G105)"));
     assert!(main.contains("`special-release-check.md` (G71, G75, G76, G78, G92, G93, G104)"));
     // Each rule that is in a separate file since this change has one pointer line in the main file.
     for pointer in [
@@ -170,14 +170,16 @@ fn the_rules_of_issue_846_have_a_step_and_only_the_measurement_has_a_prompt_sent
         "that has only the lines that are left",
         "the exact write and the rule that stops you",
         "A posted item whose lines are all supervisor lines is an error of the pass.",
-        "A close as not planned of an issue that is not split or replaced, also when an earlier owner answer covers it",
+        "A close as not planned of an issue that is not split or replaced, when G105 (below) does not allow it",
         "This rule adds no write",
     ] {
         assert!(rule.contains(text), "G103 does not say: {text}");
     }
     // The close as not planned stays outside G54: this pull request does not widen it.
     assert!(decisions.contains("or a close of an issue that is not split or replaced"));
-    assert!(decisions.contains("the close is a desk line (G103, below)"));
+    assert!(
+        decisions.contains("the close is a desk line (G103, below), unless G105 (below) allows it")
+    );
     assert!(!prompt.contains("Under G103 of the skill only:"));
 
     // Each input of a release command has an artifact.
@@ -274,7 +276,7 @@ fn the_core_pin_reason_has_a_pass_step_and_a_rule() {
     assert!(main.contains("#### A cancelled check on the newest head"));
     let prompt = read("ROUTINE-PROMPT.md");
     assert!(prompt.contains("Under G94 of the skill only:"));
-    assert!(prompt.contains("G93, G94, G96, G98, G99, G100 or G102 above)"));
+    assert!(prompt.contains("G93, G94, G96, G98, G99, G100, G102 or G105 above)"));
     assert!(prompt.contains("with the conclusion `cancelled` on its newest head"));
 }
 
@@ -338,13 +340,13 @@ fn the_rule_for_a_new_worker_issue_has_a_step_a_field_and_a_prompt_sentence() {
     assert!(steps.contains("(G99, below)"));
     assert!(main.contains("### A new issue that a worker run opened with no stage label (G99)"));
     assert!(main.contains("Another exception: G99 (below)"));
-    assert!(main.contains("G98, G99, G100 and G102 are the only other label changes"));
+    assert!(main.contains("G98, G99, G100, G102 and G105 are the only other label changes"));
     assert!(main.contains("Label at most 10 issues in one pass under this rule."));
     assert!(main.contains("<!-- aw:unlabelled held=<n>,<n> -->"));
     assert!(main.contains("A younger issue that a worker run opened does not wait for this age"));
     let prompt = read("ROUTINE-PROMPT.md");
     assert!(prompt.contains("Under G99 of the skill only:"));
-    assert!(prompt.contains("G96, G98, G99, G100 or G102 above)"));
+    assert!(prompt.contains("G96, G98, G99, G100, G102 or G105 above)"));
 }
 
 #[test]
@@ -376,7 +378,7 @@ fn the_rule_for_a_false_worker_criterion_has_a_step_and_a_prompt_sentence() {
     assert!(read("special-desk-decisions.md").contains("see G100 in `SKILL.md`"));
     let prompt = read("ROUTINE-PROMPT.md");
     assert!(prompt.contains("Under G100 of the skill only:"));
-    assert!(prompt.contains("G98, G99, G100 or G102 above)"));
+    assert!(prompt.contains("G98, G99, G100, G102 or G105 above)"));
     // faberline/aw#839: a tdd `blocked` signal, and the spec run that must block.
     assert!(steps.contains("Spec or tdd `blocked` signals"));
     for text in [
@@ -417,5 +419,51 @@ fn the_core_pin_rule_opens_an_entry_issue_for_a_pin_that_is_old_on_purpose() {
     let prompt = read("ROUTINE-PROMPT.md");
     assert!(prompt.contains(
         "`p2` to the one issue that this run creates for a missing `intentional_old_pins` entry"
+    ));
+}
+
+#[test]
+fn g105_lets_the_supervisor_close_a_covered_issue_within_tight_limits() {
+    // faberline/aw#855.
+    let main = read("SKILL.md");
+    let decisions = read("special-desk-decisions.md");
+    let prompt = read("ROUTINE-PROMPT.md");
+    let rule = rule_of(
+        &decisions,
+        "### Close as not planned an issue that an earlier owner answer covers (G105)",
+    );
+    for text in [
+        "faberline/aw#851",
+        "faberline/aw#855",
+        "you can link it",
+        "No link, no close.",
+        "Do not extend an answer to a new case",
+        "the label `expedite`",
+        "a user report",
+        "an issue for a red `main`",
+        "an issue for a security advisory",
+        "an open pull request that has commits",
+        "Remove `blocked` and the `stage:*` label, as G83 does. Add no `stage:done`.",
+        "`state_reason=not_planned`",
+        "At most 3 issues in one run.",
+        "No payment, no tag, no workflow start, no change of product direction.",
+        "Without that sentence, G105 does not run",
+    ] {
+        assert!(rule.contains(text), "G105 does not say: {text}");
+    }
+    assert!(decisions.contains("`（supervisor：G105）`"));
+    assert!(main.contains(
+        "- G105: close as not planned an open issue that an earlier owner answer covers."
+    ));
+    assert!(main.contains("`special-desk-decisions.md` (G21, G54, G102, G103, G105)"));
+    assert!(main.contains("(G105, below)"));
+    assert!(main.contains("except under G21, G54, G60, G90 and G105 (below)"));
+    assert!(main.len() < 240_000, "SKILL.md has {} bytes", main.len());
+    // The prompt has the sentence and the number in both exception lists.
+    assert!(prompt.contains("Under G105 of the skill only:"));
+    assert!(prompt.contains("G99, G100, G102 or G105 above), merge"));
+    assert!(prompt.contains("(except under G21, G54, G60, G90 or G105 above,"));
+    assert!(prompt.contains(
+        "(at most 3 issues in one run); under G105, make no payment, tag or workflow start"
     ));
 }
