@@ -93,7 +93,7 @@ Apply G54 to an item only when all of these are true:
 
 1. The item has the type `類型：中控可決定` (step 8), and no case of the "never in G54" list applies.
 2. The item has a recommended option.
-   It is the recommendation of the stage run (G20), the one option that a rule of this skill gives (G10, G16, G17, G38, G44, G52), or your own recommendation after you verified each fact (step 7, G9, G14).
+   It is the recommendation of the stage run (G20), the one option that a rule of this skill gives (G10, G16, G17, G38, G44, G52, G101), or your own recommendation after you verified each fact (step 7, G9, G14).
    When the item has two options, take the recommended one (the first one, G3).
    Do not take the other option.
 3. Each write of its `執行清單` is in `<target>` and is on the list of allowed writes below.
@@ -114,7 +114,7 @@ For an item of this pass, open no `decision` issue.
   A child that waits for a sibling has `Waits for: #<m>` as a line of its own (G38). Create the sibling first, so the number exists.
   When the parent body has a section `Common rules`, copy that section into each child, word for word. Do not shorten it and do not rewrite it.
   Do not set a milestone on a child. Write `milestone 未設定` and the milestone of the parent on the board line of the child.
-- Edit the `Waits for:` line in the body of an issue that depends on the parent or on a replaced issue, so it names the replacements. Change only that line.
+- Edit the `Waits for:` line in the body of an issue that depends on the parent or on a replaced issue, so it names the replacements. Change only that line. The same edit points a wait at an open release issue (G53) or at the open re-pin issue of `<target>` (G101).
 - Remove or add the label `blocked`, and add or change one `stage:*` label (as in G21 and G38).
 - Post a comment.
 - Close a parent that is split or replaced, as not planned (`state=closed`, `state_reason=not_planned`).

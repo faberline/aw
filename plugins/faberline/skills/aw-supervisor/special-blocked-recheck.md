@@ -1,4 +1,4 @@
-# aw-supervisor: Re-check blocked issues: G10 and G53
+# aw-supervisor: Re-check blocked issues: G10, G53 and G101
 
 This file is part of the `aw-supervisor` skill. `SKILL.md` says when to read it.
 The rules keep their numbers and their text. The Extra rules of `SKILL.md` apply to them.
@@ -32,7 +32,7 @@ A fix that is only on the `main` branch of the other repository is not enough.
 In the same pass, check both facts and write both in the decision:
 
 - the pin: the `tag =` lines in `Cargo.toml` of this repository;
-- the upstream tags: `gh api repos/<owner>/<repo>/tags` and the commit that holds the fix.
+- the upstream tags: `gh api repos/<owner>/<repo>/tags` and the commit that holds the fix. G101 (below) says how to read whether a tag holds it.
 
 When one fact is missing, the reason is not gone.
 Do not remove `blocked`.
@@ -90,10 +90,11 @@ So in each run, after step 4, do this sweep over all of them.
 2. For each issue find what it waits for: the last aw signal with `outcome=blocked`, the last `desk:` or supervisor comment, and each `Waits for:` line of the body (G38).
 3. Read each named blocker once: its `state` and `state_reason`. Keep the result in a table in this run and do not read the same blocker twice. The cost is one list call for each page and one read for each distinct blocker.
 4. Decide for each issue. Use the first line of this list first:
-   - A blocker of another repository is `closed` with `state_reason=completed`, the issue needs a release of that repository (the pin check of G10), and no tag holds the fix: keep `blocked`, and point the wait at the release issue. Search the open issues of that repository whose title starts with `release: publish` (G98 opens one).
+   - A blocker of another repository is `closed` with `state_reason=completed`, the issue needs a release of that repository (the pin check of G10), and no tag holds the fix (read it as G101 says): keep `blocked`, and point the wait at the release issue. Search the open issues of that repository whose title starts with `release: publish` (G98 opens one).
      - A release issue is open and no `Waits for:` line names it: replace the line of the closed blocker with `Waits for: <owner>/<repo>#<release issue>`, alone on its line (a body edit of G54, when its checks pass). Post one comment: the fix and its merge time, the newest tag, and the release issue.
      - No release issue is open: post one comment: the fix and its merge time, the newest tag, and `merged, not in a tag`. When an open `decision` item asks for that tag, link it. Write the same on the board. The supervisor of that repository opens the release issue (G97, G98).
-     - The release issue is closed as completed and the tag still does not hold the fix, or this repository does not pin the tag: the pin check of G10 says what is missing.
+     - The release issue is closed as completed and the tag still does not hold the fix: the pin check of G10 says what is missing.
+     - The newest tag holds each fix and this repository pins an older release: G101 (below) points the wait at the open re-pin issue.
    - Every named blocker is `closed` with `state_reason=completed`: remove `blocked` (label only), keep the `stage:*` label, and post one comment with each blocker number and its `closed_at`.
    - A blocker is `closed` with `state_reason=not_planned`: read its `split` signal or its closing comment and find the issues that replace it. Post one comment `now waits for #X, #Y` and keep `blocked`. When no replacement exists, do not write to the issue: put it on the status board as needing a decision.
    - A blocker is open: leave it.
@@ -108,3 +109,47 @@ This rule has its own limit: at most 10 issues are changed in one run, and they 
 The board (step 10, `## 封鎖檢查`) gives two numbers in each run: how many blocked issues you checked, and how many blocks you removed or pointed again, with the issue numbers.
 G53 does not close issues, create issues, merge or change a pull request, and it does not touch a routine.
 Before the board says that a blocked issue never unblocks, apply the check of G54 ("Split or replaced before dead").
+
+### A release tag that holds a fix is read, not asked (G101)
+
+Whether a release tag of another repository holds a fix is a fact. You can read it. It needs no decision, and it does not wait for the desk.
+
+Evidence, 2026-12-05 (faberline/aw#841): faberline/lumen#77 was `blocked`, and its `Waits for:` line named faberline/core#721, faberline/core#726, faberline/core#727, faberline/core#728 and faberline/core#729. All five were closed as completed by 2026-12-02, and core `v0.6.2` was released on 2026-12-04. On 2026-12-05T18:17Z the board `status(lumen)` still said "是否含 core#729 仍待 desk 確認，保持 blocked". The desk then read the answer with `compare` calls: each merge commit was `ahead` with `behind_by` 0 against `v0.6.2`. The desk set the line to faberline/lumen#690, the open re-pin issue, and posted one `desk:` comment. The issue waited about 19 hours for a fact that needs no decision.
+
+Use this rule in each full run, in the stale block sweep (G53) and in the pin check of G10. It applies to an open issue of `<target>` with `blocked` when all of these are true (G19, G24):
+
+- Its `Waits for:` line, or its newest `blocked` signal or comment, names one or more issues of another repository.
+- Each of those issues is `closed` with `state_reason=completed`. An open one keeps the wait (G53). One that is closed as not planned goes to G77.
+- The issue needs a release of that repository: `<target>` pins that repository by tag (the pin check of G10).
+
+Read each fact in this pass (G14, G52). Do not copy a result from the board, from a comment or from an earlier run.
+
+1. Find the merge commit of each closed issue. It is the `merge_commit_sha` of the merged pull request that closes it. Find the pull request as in G78, step 3: `gh api "repos/<owner>/<repo>/issues/<n>/timeline?per_page=100"`, the `cross-referenced` events whose source is a merged pull request with the line `Closes #<n>`. Then read `gh api repos/<owner>/<repo>/pulls/<m> --jq '.merged_at, .merge_commit_sha'`. When no merged pull request closes the issue, you cannot name the commit: write `cannot verify: the fix commit of <owner>/<repo>#<n>` on the board (G52), and do not guess a commit.
+2. Read the newest release tag of that repository: the highest `vX.Y.Z` tag of `gh api "repos/<owner>/<repo>/tags?per_page=100" --jq '.[].name'`. A tag with `-rc` is not a release (G49, step 1).
+3. For each merge commit, read `gh api repos/<owner>/<repo>/compare/<merge commit>...<tag> --jq '.status, .behind_by'`. The tag holds the commit when `behind_by` is 0 and the status is `ahead` or `identical`. With the status `behind` or `diverged`, or with a `behind_by` that is not 0, the tag does not hold it. When the call fails (HTTP 403, 404 or 422), write `cannot verify: <tag> against <merge commit>` on the board (G52).
+4. Read the release that `<target>` pins. For `core`, use `core_pin=` of the check line or the read of G49, step 1. For another repository, read the `tag` of each dependency with that git source in the `Cargo.toml` files of the default branch, and take the oldest one.
+5. Decide. Use the first line that is true:
+   - A fact of steps 1 to 4 could not be read: keep `blocked`, change nothing on the issue, and write the `cannot verify` line on the board.
+   - The newest tag does not hold a fix: keep `blocked`. Search the open issues of that repository whose title starts with `release: publish` (G98). Write on the board the number of the open release issue, or `no open release issue`. G53, step 4, says what to write on the issue.
+   - The newest tag holds each fix, and `<target>` pins that tag or a newer one: the wait condition is met. G53 removes `blocked` (its line for blockers that are all closed as completed). Put the numbers of step 3 in the comment of G53.
+   - The newest tag holds each fix, and `<target>` pins an older release: the issue now waits for the open re-pin issue of `<target>`. For `core`, G49, step 3, opens or reuses that issue in the same pass. For another repository, search the open issues of `<target>` for an issue that moves the pin to that tag (G43). Then do the writes of step 6. When no such issue is open and G49 does not apply, do not open one under this rule: send the item to the desk as a `中控可決定` item with the numbers.
+6. The writes for the last line of step 5, in this order:
+   - Edit the body of the waiting issue. Change only the `Waits for:` line: replace the closed issues with `#<re-pin issue>`, and keep each other prerequisite that is still open. `Waits for:` stays alone on its line. Write the body from a file and read it back (G26).
+   - Keep `blocked`, and change no label. G53 removes `blocked` when the re-pin issue is closed as completed.
+   - Post one comment: `supervisor <repo>, <date>: <owner>/<repo> <tag> holds <each closed issue with the short merge commit> (compare: <status>, behind_by 0). <target> pins <pin>. Now waits for #<re-pin issue> (G101)`.
+   - Apply G94 to the new line: a waiting issue with `expedite` gives `expedite` to the re-pin issue.
+
+   The body edit is a G54 write: the item is of type `類型：中控可決定`, this rule gives its one option, and the `G54` sentence of the routine prompt has the words "edit the `Waits for:` line in the body of a dependent issue". Do the checks of "Before you write" (G54) first. G53 uses the same write when it points a wait at a release issue. When the routine prompt has no `G54` sentence, or a G54 check fails, do not edit the line: send the item to the desk as a `中控可決定` item, with the exact new line and the exact comment text.
+7. Write the result on the board under `## 封鎖檢查`, one line for each issue: the tag, each closed issue with its short merge commit, the status and the `behind_by` number, the release that `<target>` pins, what the issue waits for now, and the time of the check (G52).
+
+Never write "waits for the desk", "待 desk 確認" or "待中控確認" on the board, in a comment or in a decision for this fact. The desk gets an item only for a write that the routine prompt does not allow, and that item has the numbers.
+
+This rule has limits:
+
+- The other repository is read only. Post no comment there, and change no issue there.
+- Change no label under this rule. Do not remove `blocked` because a tag holds the fix while `<target>` pins an older release.
+- Never change a pin, push a tag, make a release, dispatch a workflow or start a paid run under this rule.
+- Change no test, threshold, coverage line or timeout.
+- The issues that this rule changes count for the limit of G53: at most 10 in one run. Write the rest on the board for the next run.
+
+This rule adds no write: the body edit is a G54 write, and the comment is a normal comment. The routine prompt needs no new sentence.
