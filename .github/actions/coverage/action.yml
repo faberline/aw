@@ -6,7 +6,9 @@ description: >
   request it also reads aw.toml on the base branch, so the baseline cannot go
   down. It writes a report to the job summary and keeps the data as the
   artifact "coverage". On a pull request it also prints the change of the
-  uncovered lines of each file against the base commit.
+  uncovered lines of each file against the base commit. Before the check it
+  merges the line coverage of all the test binaries (stable.py), so the value
+  does not depend on the order of the binaries.
 
 inputs:
   summary:
@@ -15,6 +17,11 @@ inputs:
   config:
     description: The file with [standards.coverage].
     default: aw.toml
+  llvm-cov-target:
+    description: >
+      The directory with the profile data and the binaries of cargo-llvm-cov.
+      The default is `llvm-cov-target` in the Cargo target directory.
+    default: ""
   token:
     description: A token that can read the repository contents.
     default: ${{ github.token }}
@@ -60,13 +67,32 @@ runs:
           echo "No measured value on the base commit; COV6 is skipped."
         fi
 
-    - name: Check the coverage ratchet
+    # The value of cargo llvm-cov depends on the order of the test binaries
+    # (faberline/aw#826). stable.py removes that. If it cannot run, the job
+    # continues with the value of cargo llvm-cov and a warning.
+    - name: Merge the line coverage of all the test binaries
       shell: bash
       env:
         SUMMARY: ${{ inputs.summary }}
+        LLVM_COV_TARGET: ${{ inputs.llvm-cov-target }}
+      run: |
+        target=${LLVM_COV_TARGET:-${CARGO_TARGET_DIR:-target}/llvm-cov-target}
+        out="$RUNNER_TEMP/coverage-stable.json"
+        if python3 "$GITHUB_ACTION_PATH/stable.py" "$SUMMARY" "$target" "$out"; then
+          echo "COVERAGE_STABLE=$out" >>"$GITHUB_ENV"
+        else
+          echo "::warning title=aw-coverage-order::stable.py did not run on $target; the measured value depends on the order of the test binaries"
+        fi
+
+    - name: Check the coverage ratchet
+      shell: bash
+      env:
+        CARGO_SUMMARY: ${{ inputs.summary }}
         CONFIG: ${{ inputs.config }}
         COVERAGE_ROOT: ${{ github.workspace }}
       run: |
+        cp "$CARGO_SUMMARY" "$RUNNER_TEMP/coverage-summary-cargo.json"
+        SUMMARY=${COVERAGE_STABLE:-$CARGO_SUMMARY}
         cp "$SUMMARY" "$RUNNER_TEMP/coverage-summary.json"
         COVERAGE_FILES_OUT="$RUNNER_TEMP/coverage-files.txt" \
         "$GITHUB_ACTION_PATH/check.sh" "$SUMMARY" "$CONFIG" "${COVERAGE_BASE:-}" \
@@ -93,6 +119,7 @@ runs:
         name: coverage
         path: |
           ${{ runner.temp }}/coverage-summary.json
+          ${{ runner.temp }}/coverage-summary-cargo.json
           ${{ runner.temp }}/coverage-report.json
         retention-days: 30
         if-no-files-found: warn
