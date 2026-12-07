@@ -1,4 +1,4 @@
-# aw-supervisor: Re-check blocked issues: G10, G53 and G101
+# aw-supervisor: Re-check blocked issues: G10, G53, G101 and G107
 
 This file is part of the `aw-supervisor` skill. `SKILL.md` says when to read it.
 The rules keep their numbers and their text. The Extra rules of `SKILL.md` apply to them.
@@ -154,3 +154,31 @@ This rule has limits:
 - The issues that this rule changes count for the limit of G53: at most 10 in one run. Write the rest on the board for the next run.
 
 This rule adds no write: the body edit is a G54 write, and the comment is a normal comment. The routine prompt needs no new sentence.
+
+### Each target of an unreadable wait is closed as completed (G107)
+
+G89 sent each wait with no open target to the desk, also when the supervisor itself read every target as closed completed. The desk then did one edit that needs no decision (evidence, 2026-12-06: faberline/aw#859 for faberline/defer#335, whose line named faberline/core#759, closed as completed; faberline/aw#860 for faberline/lumen#538, with four core targets, all closed as completed. In both cases the supervisor had read the targets and wrote their state in the `pipeline` issue. Each issue stayed unclaimable for more than one hour). faberline/aw#861 asks for this rule.
+
+Use this rule for an issue of the G89 list when step 3 of G89 sends it here. All of these must be true (G19, G24):
+
+- You read each target of the line in this pass with `gh api repos/<owner>/<repo>/issues/<n>`, and each one is `closed` with `state_reason` `completed`.
+- No target is open (an open target is a real blocker: do nothing, G89 step 2). No target is `closed` with `not_planned` or with another reason, and no read failed. In each of these cases, use step 4 of G89: the `pipeline(<repo>)` issue for the desk.
+- The body has one `Waits for:` line. With more than one such line, use step 4 of G89.
+
+Then, for each issue:
+
+1. Read the body and the labels of the issue again (G19). The issue is open, it has a `stage:*` label and no `blocked` label, and the `Waits for:` line is the one that you read. When something changed, start again at step 1 of G89.
+2. Edit the body. Replace that one line with `Waits for: none`, alone on its line. Change no other line. Write the body from a file and read it back (G26).
+3. Post one comment: `supervisor <repo>, <date>: set the line to "Waits for: none". Each target is closed as completed: <owner>/<repo>#<n> (closed_at <time>), ... (G107)`. It names each target with its `closed_at`.
+4. Write one line on the board under `這一輪做了什麼`, with the link of the issue.
+
+Open no `pipeline` issue for it. When an open `pipeline(<repo>)` issue already asks the desk for this edit, post one comment there with the link of your comment.
+
+Limits:
+
+- The issues of this rule count for the limit of G89: at most 5 issues in one run. Write the rest on the board for the next run.
+- Change no label, and do not claim the issue.
+- The other repository is read only.
+- Do not use this rule for an issue with `blocked`: G53 and G101 apply there.
+
+The routine prompt must list the G107 write, with the `G107` sentence of `ROUTINE-PROMPT.md`. Without that sentence, G107 does not run: G89 opens or updates the `pipeline(<repo>)` issue, as before.

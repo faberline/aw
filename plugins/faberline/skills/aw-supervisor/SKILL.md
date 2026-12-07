@@ -90,6 +90,7 @@ Another exception: G78 (below) lets you add `stage:spec`, `agent:claude` and `p1
 The routine prompt must list the G78 label writes; without them, the issue has no labels and the label change goes to the desk.
 Another exception: G79 (below) lets you open one issue in another repository that an aw routine serves, when a spec `blocked` signal of `<target>` proves the cause is there.
 The routine prompt must list the G79 write; without it, G79 does not run, and the item goes to the desk as a `中控可決定` item.
+Another exception: G108 (below) lets you open that issue for a spec or tdd `blocked` signal whose evidence is the code at the newest release tag of the other repository. It works only with the `G108` sentence of `ROUTINE-PROMPT.md`; without it the item goes to the desk.
 Another exception: G80 (below) lets you add `expedite` to an open child of a split parent that had `expedite`.
 The routine prompt must list the G80 label write; without it, G80 does not run, and the label change goes to the desk.
 Another exception: G82 (below) uses the G21 label writes to remove `blocked` from an issue whose tdd download only the routine network refuses.
@@ -104,11 +105,13 @@ Another exception: G87 (below) lets you add `blocked` again to an issue that no 
 The routine prompt must list the G87 label write; without it, that part of G87 does not run, and the label change goes to the desk.
 G74 (an answered decision) adds no write: it stops one.
 G88 (an acceptance conflict that a split wrote) adds no write: it sets the type of a decision.
+Another exception: G106 (below) lets you execute the narrowing option of a G88 item: edit that criterion in the body, post one `desk:` comment and remove `blocked`. It works only with the `G106` sentence of `ROUTINE-PROMPT.md`; without it the item goes to the desk (G88).
 Another exception: G100 (below) lets you restate a false criterion that a worker run wrote on a tracking or gap issue: edit that sentence in the body, post one `desk:` comment, remove `blocked` and set the `Waits for:` line.
 The routine prompt must list the G100 writes; without them, G100 does not run, and the item goes to the desk.
 Another exception: G91 (below) lets you add `expedite` to an open issue that tracks a test that fails on a red `main`: a `bug` issue at once, a flake issue only at the second failure of that test on `main` in 24 hours.
 The routine prompt must list the G91 label write; without it, that part of G91 does not run, and the label change goes to the desk.
 G89 (an unreadable wait) adds no write: it opens or updates one `pipeline(<repo>)` issue.
+Another exception: G107 (below) lets you set the body line to `Waits for: none` and post one comment, when you read every target of a G89 wait as closed completed. It works only with the `G107` sentence of `ROUTINE-PROMPT.md`; without it G89 opens the `pipeline` issue.
 Another exception: G92 (below) lets you add `stage:spec`, `agent:claude`, `p1` and `expedite` to the one issue that you open or reuse for a paid workflow that lacks the test environment of `ci.yml`, a free render check or the failure reason in the job log.
 The routine prompt must list the G92 label writes; without them, the issue has no labels and the label change goes to the desk.
 Another exception: G93 (below) lets you set `p1` and add `expedite` on an open issue for the cause of a failed paid release run.
@@ -254,6 +257,9 @@ Look only at these:
 - ay. Each item of this pass on which you write `類型：中控可決定`, and in a full run each such item of an open `decision(<repo>)` issue that you opened (G103, below).
 - az. Before you write that a release, a tag or a receipt is ready or costs nothing: each input file of the documented command, and the artifact that holds it (G104, below).
 - ba. Each open issue of this repository that an earlier owner answer on record covers by name, number or stated class (G105, below).
+- bb. A G88 item whose recommended option only narrows a criterion that the split wrote (G106, below).
+- bc. In a full run: each issue of G89 whose targets you all read as closed completed (G107, below).
+- bd. Spec or tdd `blocked` signals that name another repository as the place of the fix, with no CI run as evidence (G108, below).
 
 ### 5. Find root causes before you act
 
@@ -372,7 +378,7 @@ It has this format:
   A `blocked` signal whose cause is a number that nothing measured, with the recommended option "open an issue that measures it and wait for it", is `中控可決定`: you execute it (G102). The words "the desk accepts" in an issue body do not make an item `需要使用者`.
   Each line of the `執行清單` of a `中控可決定` item names who does it, and you execute your lines in the same pass (G103).
   An item that says that a release or a receipt is ready lists each input of the command with its artifact; an input with no artifact is not "no cost" (G104).
-  A conflict between acceptance criteria that a split wrote on a child issue is `中控可決定` and gets no `needs-human`, when the four checks of G88 pass. You do not execute it: the desk decides (G88).
+  A conflict between acceptance criteria that a split wrote on a child issue is `中控可決定` and gets no `needs-human`, when the four checks of G88 pass. You execute it only under G106; otherwise the desk decides (G88).
   A false criterion that a worker run wrote on a tracking or gap issue gets no `decision` issue when the checks of G100 pass: you restate it.
 - The repository and links to each issue or pull request.
 - What is blocked, since when, and what else it blocks.
@@ -511,8 +517,8 @@ Do not send push notifications.
 
 These rule groups are read only in the case that they name. Read the file with `Read`; it is in the same folder as this file. The rule numbers stay the same. A step that cites one of these rules with "below" means that file.
 
-- Read `special-desk-decisions.md` (G21, G54, G102, G103, G105) when you write a `中控可決定` item, when a `blocked` signal needs a number that nothing measured, when an open decision issue has a desk answer that you may carry out yourself, when a label-only desk decision waits, or when a blocked signal says that the issue text and the spec or the tests do not agree.
-- Read `special-blocked-recheck.md` (G10, G53, G101) when a blocked issue is new or changed, when the blocker of a blocked issue may be closed, or in the stale block sweep.
+- Read `special-desk-decisions.md` (G21, G54, G102, G103, G105, G106, G108) when you write a `中控可決定` item, when a `blocked` signal names another repository as the place of the fix, when a `blocked` signal needs a number that nothing measured, when an open decision issue has a desk answer that you may carry out yourself, when a label-only desk decision waits, or when a blocked signal says that the issue text and the spec or the tests do not agree.
+- Read `special-blocked-recheck.md` (G10, G53, G101, G107) when a blocked issue is new or changed, when the blocker of a blocked issue may be closed, in the stale block sweep, or when each target of a G89 wait is closed as completed.
 - Read `special-release-check.md` (G71, G75, G76, G78, G92, G93, G104) when the queue is empty or each open stage issue waits for a release, when the fix of a user report is in no release, when a paid release run failed, before a `decision` item for a paid step or a tag of a release, and before you write that a release or a receipt is ready or costs nothing.
 - Read `special-split-proposed.md` (G17) when an issue has a split proposed and no child issues.
 - Read `special-tdd-blocked-spec.md` (G16, G31) when a tdd issue is blocked on an incomplete spec, or a spec blocked signal needs a same-round answer.
@@ -532,6 +538,12 @@ Each of these rules is in `special-desk-decisions.md`:
 - G102: a number that nothing measured: open the measurement issue.
 - G103: a `中控可決定` item that you write is executed in the same pass.
 - G105: close as not planned an open issue that an earlier owner answer covers.
+- G106: the narrowing option of a G88 item is executed in the same pass.
+- G108: a cause in another repository that a `blocked` signal proves with the code at a release tag.
+
+This rule is in `special-blocked-recheck.md`:
+
+- G107: each target of an unreadable wait is closed as completed.
 
 ### Claim check (G4)
 
@@ -893,7 +905,7 @@ Do not open a `decision` issue for this.
 This rule has limits:
 
 - It applies only to an issue that this run created for a red `main`.
-- Do not add or change a `stage:*`, `agent:*` or `expedite` label on any other issue. G21, G41, G49, G54, G76, G80, G83, G85, G86, G87, G90, G91, G92, G93, G94, G96, G98, G99, G100, G102 and G105 are the only other label changes.
+- Do not add or change a `stage:*`, `agent:*` or `expedite` label on any other issue. G21, G41, G49, G54, G76, G80, G83, G85, G86, G87, G90, G91, G92, G93, G94, G96, G98, G99, G100, G102, G105, G106 and G108 are the only other label changes.
 - When the fix needs a choice between two options, open a `decision` issue as before (step 5).
 
 #### A release blocker (expedite by decision)
@@ -1477,7 +1489,7 @@ The item is `類型：中控可決定` when the recommended option (the first on
 
 1. It keeps the acceptance criteria of the issue as written.
 2. It starts no paid run, and it needs no tag.
-3. Outside `<target>`, it needs only a new issue in another Faberline cloud repository. The desk opens that issue. You do not write in another repository (G54). The exception is G79 (below): when the signal proves the cause with a run, a job and log lines, you open that issue yourself, and no `decision` item is necessary.
+3. Outside `<target>`, it needs only a new issue in another Faberline cloud repository. The desk opens that issue. You do not write in another repository (G54). The exception is G79 (below): when the signal proves the cause with a run, a job and log lines, you open that issue yourself, and no `decision` item is necessary. G108 (below) is the same exception for a spec or tdd signal whose evidence is the code at the newest release tag.
 
 The item stays `類型：需要使用者` when the recommended option does one of these:
 
@@ -1864,7 +1876,7 @@ You open the issue in the other repository yourself, and you open no `decision` 
 3. No open issue in the other repository covers the failure. Search its open issues for the test name and for the run id (G43): `gh api "search/issues?q=repo:<owner>/<repo>+is:issue+is:open+<test name>"`, then the same with the run id.
 4. The issue asks for no payment, no paid run, no tag and no change of product direction.
 
-When one of them is false, do not use this rule. Follow G57 and G54: the item goes to the desk as before. When an open issue of step 3 covers the failure, use it: do step 7 with its number, and open nothing.
+When one of them is false, do not use this rule. Test G108 (below) first: it is for a spec or tdd signal with no CI run, whose evidence is the code at the newest release tag. When G108 does not apply either, follow G57 and G54: the item goes to the desk as before. When an open issue of step 3 covers the failure, use it: do step 7 with its number, and open nothing.
 
 Then:
 
@@ -1893,7 +1905,7 @@ The routine prompt must list the G79 write. Without it, G79 does not run: send t
 
 A spec `blocked` signal can ask the desk to open an issue in another repository, for example with the words "The desk opens it" (evidence, 2026-12-04: faberline/aw#824. The spec run of 21:19 UTC on faberline/lumen#538, with `expedite`, asked for a faberline/core issue. The desk opened faberline/core#744).
 
-When the newest aw signal of an issue of `<target>` is such a signal, and G79 does not open the issue (a condition of steps 1 to 4 is false, or the routine prompt does not list its write), you must not wait for a later signal or pass. In the same pass:
+When the newest aw signal of an issue of `<target>` is such a signal, and G79 and G108 do not open the issue (a condition is false, or the routine prompt does not list the write), you must not wait for a later signal or pass. In the same pass:
 
 - an open issue of the other repository already covers it: do step 7 with its number (G15);
 - otherwise open or update the `decision(<repo>)` issue in faberline/aw (search first, step 6). Its type is `類型：中控可決定`, unless a case of step 8 makes it `需要使用者`. Its `執行清單` names the other repository, and gives the title and the whole body of the wanted issue and the edit of the `Waits for:` line.
@@ -2138,9 +2150,9 @@ Write the item with these parts:
 - the recommended option first (G3): the new text of the narrowed criterion, and what does not change (`測試：不變`, `公開合約：不變`, `費用：0`, `標籤：無`, `方向：不變`);
 - the `執行清單`: the edit of the criterion in the body of the child, the answer comment that starts with `desk:`, and the label `blocked` to remove.
 
-Do not execute this item under G21 or G54, and do not edit the criterion yourself: an option that narrows a criterion stays outside G54. The desk decides and does the writes.
+Do not execute this item under G21 or G54: an option that narrows a criterion stays outside G54. Execute it under G106 (below) when each check of G106 is true and the routine prompt has the `G106` sentence. In every other case do not edit the criterion yourself: the desk decides and does the writes.
 The item stays `類型：需要使用者` when a check above is `not shown`, when the narrowed criterion removes a case that a test of the default branch covers, or when the criterion is a milestone exit condition.
-This rule adds no write. The routine prompt needs no new line.
+This rule adds no write. The routine prompt needs no new line. The writes of the narrowing option are the writes of G106.
 
 ### A false criterion that a worker run wrote on a tracking or gap issue (G100)
 
@@ -2176,11 +2188,12 @@ For each issue, in this pass (G19, G24):
 
 1. Read each target with `gh api repos/<repo>/issues/<n>`: `state`, `state_reason`, `closed_at`.
 2. When one target is open, the issue waits for a real blocker. Do nothing.
-3. When a target cannot be read by the supervisor too, or when all targets are closed, open or update one `pipeline(<repo>)` issue in faberline/aw (search first, step 6). It names the issue with its link, the `Waits for:` line as written, and the state of each target: `open`, `closed completed <time>`, `closed not_planned <time>` or `unreadable: <error>`. It asks the desk to set the body line to `Waits for: none`, or to the targets that are still open.
+3. When you read every target, and each one is `closed` with `state_reason` `completed`: set the body line to `Waits for: none` yourself under G107 (below), and open no `pipeline` issue for it.
+4. In every other case with no open target (you cannot read a target, a target is `closed` with `not_planned` or with another reason, or the routine prompt has no `G107` sentence), open or update one `pipeline(<repo>)` issue in faberline/aw (search first, step 6). It names the issue with its link, the `Waits for:` line as written, and the state of each target: `open`, `closed completed <time>`, `closed not_planned <time>` or `unreadable: <error>`. It asks the desk to set the body line to `Waits for: none`, or to the targets that are still open.
 
-Do not edit the body of the issue, do not add or remove a label, and do not post a comment on the issue: the desk does this. Do not claim the issue.
-Do this for at most 5 issues in one run. Write the rest on the board for the next run. Write one line for each issue on the board under `這一輪做了什麼`, with the link.
-This rule adds no write: the `pipeline` issue is one that the routine prompt already allows.
+Outside G107, do not edit the body of the issue and do not post a comment on the issue: the desk does this. Do not add or remove a label. Do not claim the issue.
+Do this for at most 5 issues in one run; an issue of G107 counts. Write the rest on the board for the next run. Write one line for each issue on the board under `這一輪做了什麼`, with the link.
+This rule adds no write: the `pipeline` issue is one that the routine prompt already allows. The body edit and the comment of step 3 are the writes of G107.
 
 ### A split parent whose children are all closed (G90)
 
