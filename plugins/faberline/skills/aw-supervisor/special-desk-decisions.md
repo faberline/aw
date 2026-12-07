@@ -1,4 +1,4 @@
-# aw-supervisor: Execute a desk decision: G21, G54, G102, G103 and G105
+# aw-supervisor: Execute a desk decision: G21, G54, G102, G103, G105, G106 and G108
 
 This file is part of the `aw-supervisor` skill. `SKILL.md` says when to read it.
 The rules keep their numbers and their text. The Extra rules of `SKILL.md` apply to them.
@@ -181,7 +181,7 @@ When the only way forward is of the second kind, open the `decision` with `needs
 When the points can be decided one by one, execute the points of the first kind and open the `decision` only for the others.
 When you cannot say which option keeps the acceptance (the issue text is not clear, or both options change it), the item is `類型：需要使用者`.
 When the spec has more than the issue asks, and the stage run wants to drop the extra part, nothing in the issue becomes smaller: this is the first kind.
-When the issue is a child of a split and the split wrote the criteria that are in conflict, the item can be `類型：中控可決定` with an option that narrows one of them: see G88 in `SKILL.md`. You still do not execute that option.
+When the issue is a child of a split and the split wrote the criteria that are in conflict, the item can be `類型：中控可決定` with an option that narrows one of them: see G88 in `SKILL.md`. You execute that option only under G106 (below).
 When a worker run wrote the criterion on a tracking or gap issue and a spec signal proves its premise false, see G100 in `SKILL.md`: when its checks pass, you restate it.
 
 Do the checks of "Before you write" first. Read the issue text, the spec and the blocked signal in this pass (G14, G19).
@@ -290,7 +290,7 @@ Use this rule each time you write `類型：中控可決定` on an item of this 
 
 1. Write the `執行清單` of the recommended option with one write on each line. A line that has two writes becomes two lines.
 2. At the end of each line, write who does it:
-   - `（supervisor：G<n>）`, with the rule that allows the write: the list of allowed writes of G54, or a rule that has a write of its own (for example G21, G53, G79, G83, G85 or G102) whose checks pass and whose sentence is in the routine prompt.
+   - `（supervisor：G<n>）`, with the rule that allows the write: the list of allowed writes of G54, or a rule that has a write of its own (for example G21, G53, G79, G83, G85, G102, G106 or G108) whose checks pass and whose sentence is in the routine prompt.
    - `（中控：<the rule or the missing sentence that stops you>）`, for example `（中控："Never in G54"，關閉沒有 split 或 replace 的 issue）` or `（中控：routine prompt 沒有 G90 句子）`.
    No line stays without one of the two. "Not sure" is not a rule: read the list of allowed writes of G54 and the routine prompt again.
 3. **Each line is a supervisor line.** Execute the list in this pass, with the checks, the order, the limits and the record of G54. Open no `decision` issue. Then post the result: one comment on the issue of `<target>` that names each write, and one board line under `這一輪做了什麼` with the links.
@@ -304,7 +304,7 @@ These lines are desk lines:
 - A close as not planned of an issue that is not split or replaced, when G105 (below) does not allow it: no recorded answer that you can link, an answer that does not cover the issue, an issue that G105 excludes, or no `G105` sentence in the routine prompt ("Never in G54"; evidence: faberline/aw#851). Post the comment, keep `blocked` and the stage label, and give the close to the desk. After the close, G83 removes the labels.
 - When G105 allows the close, the line is `（supervisor：G105）`.
 - A close as completed, except under G60 and G90.
-- Each other line of the "Never in G54" list, and each write in another repository, except under G79.
+- Each other line of the "Never in G54" list, and each write in another repository, except under G79 and G108.
 
 This rule adds no write, and the routine prompt needs no new sentence for it. The close of an issue that an earlier owner answer covers is the write of G105.
 
@@ -336,3 +336,68 @@ Limits:
 - Do not merge, approve or change a pull request.
 
 The routine prompt must list the G105 writes, with the `G105` sentence of `ROUTINE-PROMPT.md`. Without that sentence, G105 does not run: the close stays a desk line (G103).
+
+### The narrowing option of a G88 item is executed in the same pass (G106)
+
+G88 gives the type `類型：中控可決定` to a conflict between acceptance criteria that a split wrote on a child issue, and it left the writes to the desk. The desk then did three writes that need no judgement beyond the four G88 checks (evidence, 2026-12-06: faberline/aw#852 for faberline/lumen#543. The supervisor proved the conflict with file and function names, recommended the option that only narrows the fixture text, and wrote the three lines of the `執行清單`. The desk executed them about one hour later with no new fact. A pull request waited for that time). faberline/aw#857 asks for this rule.
+
+Use this rule each time G88 gives an item the type `類型：中控可決定`, before you post the item. Execute the narrowing option yourself, in the same pass, only when all of these are true. Read each one in this pass (G14, G19, G24):
+
+1. **The G88 checks.** The four checks of G88 pass in this pass.
+2. **Only a narrowing.** The option only narrows text that the split wrote. The parent issue has no such sentence, in words or in meaning (G88, check 2). The option adds no criterion and changes no other text of the body.
+3. **The same narrowing.** A spec signal of the issue and its newest `blocked` signal name the same narrowing. When the issue has an open pull request, its head already has the narrowing: read the file at the head of the pull request. When the two signals do not agree, or the pull request does not have it, this rule does not apply.
+4. **Nothing weaker.** No test is removed, skipped or made weaker. No threshold, coverage line or timeout changes (G45). The narrowing needs no change of production code, no payment, no tag and no change of product direction.
+
+Do the checks of "Before you write" (G54) first. Then do these writes, in this order, and read the issue back (G26):
+
+1. Edit the body of the issue. Change only the narrowed criterion: write the new text, and under it the line `Old criterion (kept as a record): "<old text>"`, word for word. Post the body from a file (G26).
+2. Post one comment that starts with `desk:`. It has the link of the split signal, the two criteria as written, the new text and what does not change (`測試：不變`, `公開合約：不變`, `費用：0`, `方向：不變`), and ends with `(G106)`.
+3. Remove the label `blocked`. Change no other label.
+
+Open no `decision` issue for the item. When an open `decision(<repo>)` issue that this supervisor opened already has the item, close it with a one-line record, as G54 says ("Order, limits and record"): that close is a G54 write. Without the `G54` sentence, post one comment there with the link of your `desk:` comment. Write one board line under `這一輪做了什麼`, with the link of the issue. In a `執行清單` (G103) these lines are `（supervisor：G106）`.
+
+Limits:
+
+- At most 1 issue in one run. Write the rest on the board for the next run.
+- Each other option of a G88 item stays with the desk or the owner: an option that widens a criterion, that removes one, or that changes the parent issue.
+- Do not change the `Waits for:` line under this rule.
+- Do not merge, approve or change a pull request.
+
+The routine prompt must list the G106 writes, with the `G106` sentence of `ROUTINE-PROMPT.md`. Without that sentence, G106 does not run: the item goes to the desk as G88 says.
+
+### A cause in another repository that a `blocked` signal proves with the code at a release tag (G108)
+
+G79 opens an issue in another repository only when the evidence is a CI run. A tdd `blocked` signal with a local test result, and a cause that is read from the source, did not qualify. The supervisor sent a `中控可決定` item to the desk, and the desk opened the issue (evidence, 2026-12-06: faberline/aw#862. The tdd run of faberline/lumen#77 was blocked at 18:39 UTC by a defect of `openapi-codegen` in faberline/core. The supervisor read the code at the core tag `v0.6.4`, with file and lines, checked that no open core issue covered it, and wrote the whole `執行清單`. The desk checked the same facts and opened faberline/core#763 about four hours after the signal. The desk added no judgement). faberline/aw#864 asks for this rule.
+
+You open the issue in the other repository yourself, and you open no `decision` item, when all of these are true. Read each fact in this pass (G14, G24):
+
+1. **The signal.** The newest aw signal of an open issue of `<target>` is a spec or tdd signal with the outcome `blocked`. It names another repository as the place of the fix, and an aw routine serves that repository (the list of G79, step 1).
+2. **The code at the newest release tag.** You read the named code yourself at the newest release tag of that repository: the highest `vX.Y.Z` tag, and a tag with `-rc` is not a release (G101, step 2). Read the file with `gh api "repos/<owner>/<repo>/contents/<path>?ref=<tag>"`. You can give the file path and the line numbers, and the code still has the defect. A defect that the signal only supposes does not count. When the code at that tag does not have the defect, this rule does not apply.
+3. **No open issue covers it.** Search the open issues of that repository for the file, the function and the symptom (G43). Search the closed issues too, and name each closed issue that asked for the same thing.
+4. **Nothing else changes.** The new issue changes no data, no acceptance criterion of an existing issue, no cost, no label of another issue and no product direction. It weakens no test and no threshold. It needs no payment, no paid run and no tag.
+
+When one of them is false, do not use this rule: the item goes to the desk as before (G57, G54, and "An issue that a spec signal asks the desk to open in another repository" of G79). The one exception: when an open issue of step 3 covers the defect, open no new issue, and do steps 7 to 9 with its number.
+
+Then:
+
+5. Write the body to a file and post it from that file (G26). Open one issue in the other repository. The body has:
+   - one first line `supervisor <repo>, <date>:` with the link of the waiting issue and of its signal comment;
+   - the evidence: the tag, the file path, the line numbers, the lines in a code block, and the test result as the signal gives it;
+   - each closed issue of step 3 that asked for the same thing, or `none`;
+   - `Waits for: none`, alone on its line;
+   - these acceptance criteria: the defect is fixed in the other repository; the test of `<target>` that the signal names passes with the fix; every test, threshold, coverage line and timeout stays as it is.
+6. Add only the labels `stage:spec`, `agent:claude` and the priority label of the waiting issue (`p2` when it has none). Add `expedite` only when the waiting issue has `expedite`. Read the issue back (G26).
+7. Edit the body of the waiting issue, as step 7 of G79 says: one line `Waits for: <owner>/<repo>#<number>`, alone on its line. Change no label of the waiting issue: it keeps `blocked` when it has it.
+8. Post one comment on the waiting issue: `supervisor <repo>, <date>: <owner>/<repo>#<number> is for <the defect> (<tag>, <path>:<lines>). This issue now waits for it. (G108)`.
+9. Write one line on the board under `這一輪做了什麼`, with the links of the waiting issue and of the other issue.
+
+When the issue cannot be created (HTTP 403 or 404), open the `decision` item as before (G57), with the HTTP status. Do not edit the waiting issue in that case.
+
+Limits:
+
+- At most 1 new issue in one run. Write the rest on the board for the next run.
+- Change no other issue, label, comment or file in the other repository. Post no comment there.
+- Do not remove `blocked` and do not change a `stage:*` label of the waiting issue. When the other issue is closed as completed, G53 and G101 apply.
+- Never start a paid run, dispatch a workflow, change a pin or push a tag under this rule.
+
+The routine prompt must list the G108 writes, with the `G108` sentence of `ROUTINE-PROMPT.md`. Without that sentence, G108 does not run: send the item to the desk as a `中控可決定` item, with the exact title and body of the issue.
