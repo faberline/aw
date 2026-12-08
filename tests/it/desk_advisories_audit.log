@@ -1,0 +1,28 @@
+2026-12-07T09:01:13.2982629Z           └── lumen-operator v0.6.2 (*)
+2026-12-07T09:01:13.2982640Z 
+2026-12-07T09:01:13.4143397Z [0m[1m[38;5;9merror[vulnerability][0m[1m: Deserializing RawValue from Map skips JSON validation[0m
+2026-12-07T09:01:13.4143999Z     [0m[36m┌─[0m /home/runner/work/lumen/lumen/Cargo.lock:395:1
+2026-12-07T09:01:13.4144228Z     [0m[36m│[0m
+2026-12-07T09:01:13.4145168Z [0m[36m395[0m [0m[36m│[0m [0m[31mserde_json 1.0.149 registry+https://github.com/rust-lang/crates.io-index[0m
+2026-12-07T09:01:13.4146187Z     [0m[36m│[0m [0m[31m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[0m [0m[31msecurity vulnerability detected[0m
+2026-12-07T09:01:13.4146421Z     [0m[36m│[0m
+2026-12-07T09:01:13.4146761Z     [0m[36m├[0m ID: RUSTSEC-2026-0649
+2026-12-07T09:01:13.4147360Z     [0m[36m├[0m Advisory: https://rustsec.org/advisories/RUSTSEC-2026-0649
+2026-12-07T09:01:13.4155516Z     [0m[36m├[0m In code that deserializes `serde_json::value::RawValue` from
+2026-12-07T09:01:13.4156064Z       `serde_json::Map<String, Value>`, if the Map contained untrusted data, it could
+2026-12-07T09:01:13.4156579Z       cause the RawValue to come out holding content that was not a single valid JSON
+2026-12-07T09:01:13.4156732Z       value.
+2026-12-07T09:01:13.4167577Z     [0m[36m├[0m Announcement: https://github.com/serde-rs/json/issues/1382
+2026-12-07T09:01:13.4168204Z     [0m[36m├[0m Solution: Upgrade to >=1.0.157 (try `cargo update -p serde_json`)
+2026-12-07T09:01:13.4168693Z     [0m[36m├[0m serde_json v1.0.149
+2026-12-07T09:01:13.4168992Z       ├── assert-json-diff v2.0.2
+2026-12-07T09:01:13.4169270Z       │   ├── axum-test v17.3.0
+2026-12-07T09:01:13.4169551Z       │   │   └── (dev) lumen v0.6.2
+2026-12-07T09:01:13.4169820Z       │   └── wiremock v0.6.5
+2026-12-07T09:01:13.4364889Z [0m[36m22[0m [0m[36m│[0m     { id = "[0m[33mRUSTSEC-2025-0134[0m", reason = "rustls-pemfile is marked unmaintained and no fixed version exists. The advisory is a maintenance notice, not a vulnerability. Remove this entry when rustls-pemfile is dropped from the dependency tree or a maintained release exists." },
+2026-12-07T09:01:13.4366020Z    [0m[36m│[0m             [0m[33m━━━━━━━━━━━━━━━━━[0m             [0m[36m───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────[0m [0m[36mignore reason[0m
+2026-12-07T09:01:13.4366246Z    [0m[36m│[0m             [0m[33m│[0m                              
+2026-12-07T09:01:13.4366624Z    [0m[36m│[0m             [0m[33mno crate matched advisory criteria[0m
+2026-12-07T09:01:13.4366630Z 
+2026-12-07T09:01:13.4389677Z advisories [31mFAILED[0m, bans [32mok[0m, licenses [32mok[0m, sources [32mok[0m
+2026-12-07T09:01:13.4407151Z ##[error]Process completed with exit code 1.

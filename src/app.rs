@@ -60,6 +60,9 @@ pub fn run() -> ExitCode {
     if let Some(target) = parsed.desk_target() {
         return exit_code(desk_patrol(target));
     }
+    if let Some(target) = parsed.advisories_target() {
+        return exit_code(desk_advisories(target));
+    }
     if let Some(target) = parsed.release_contract_target() {
         return exit_code(release_contract(target));
     }
@@ -291,6 +294,28 @@ fn desk_patrol(target: &PatrolTarget) -> Exit {
     let report =
         crate::application::desk::patrol(&source, &repos, &aw, &settings).only(&target.only);
     cli::run_desk_patrol(&report, target.json)
+}
+
+/// `aw desk advisories`: the advisories of failed dependency audits and the
+/// repositories that hold an affected version, read through `gh`.
+fn desk_advisories(target: &cli::AdvisoriesTarget) -> Exit {
+    let dir = target.dir.clone().unwrap_or_else(|| PathBuf::from("."));
+    let config = match crate::infrastructure::desk::load_config(&dir) {
+        Ok(Some(config)) => config,
+        Ok(None) => crate::infrastructure::desk::DeskConfig::builtin(),
+        Err(err) => {
+            eprintln!("aw: {err:#}");
+            return Exit::Nothing;
+        }
+    };
+    let (repos, aw) =
+        crate::application::desk::repo_names(&config.org, &config.repos, &config.aw, &target.repo);
+    // A `--repo` list is the whole list; the default list ends with aw.
+    let aw = target.repo.is_empty().then_some(aw.as_str());
+    let repos = crate::application::desk::advisory_repos(&repos, aw);
+    let source = crate::infrastructure::desk::GhDesk::new();
+    let report = crate::application::desk::advisories(&source, &repos);
+    cli::run_desk_advisories(&report, target.json)
 }
 
 /// `aw release-contract`: the release workflows of the apps of one checkout.
