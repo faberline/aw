@@ -65,7 +65,7 @@ fn each_rule_number_is_defined_once() {
         assert_eq!(at.len(), 1, "G{n} is defined in {at:?}");
     }
     let all: Vec<u32> = found.keys().copied().collect();
-    assert_eq!(all, (1..=108).collect::<Vec<u32>>());
+    assert_eq!(all, (1..=109).collect::<Vec<u32>>());
 }
 
 /// The text of one rule of `SKILL.md`, from its heading to the next rule.
@@ -92,7 +92,9 @@ fn the_rules_of_issue_846_have_a_step_and_only_the_measurement_has_a_prompt_sent
 
     // A number that nothing measured.
     let release = read("special-release-check.md");
-    assert!(main.contains("`special-desk-decisions.md` (G21, G54, G102, G103, G105, G106, G108)"));
+    assert!(
+        main.contains("`special-desk-decisions.md` (G21, G54, G102, G103, G105, G106, G108, G109)")
+    );
     assert!(main.contains("`special-release-check.md` (G71, G75, G76, G78, G92, G93, G104)"));
     // Each rule that is in a separate file since this change has one pointer line in the main file.
     for pointer in [
@@ -153,7 +155,7 @@ fn the_rules_of_issue_846_have_a_step_and_only_the_measurement_has_a_prompt_sent
     assert!(decisions.contains("Create the one measurement issue that a blocked issue waits for"));
     assert!(read("special-blocked-recheck.md").contains("a measurement issue of G102"));
     assert!(prompt.contains("Under G102 of the skill only:"));
-    assert!(prompt.contains("G85, G98, G102 or G108 below)"));
+    assert!(prompt.contains("G85, G98, G102, G108 or G109 below)"));
 
     // An item that the supervisor writes is executed in the same pass.
     let rule = rule_of(
@@ -276,7 +278,9 @@ fn the_core_pin_reason_has_a_pass_step_and_a_rule() {
     assert!(main.contains("#### A cancelled check on the newest head"));
     let prompt = read("ROUTINE-PROMPT.md");
     assert!(prompt.contains("Under G94 of the skill only:"));
-    assert!(prompt.contains("G93, G94, G96, G98, G99, G100, G102, G105, G106 or G108 above)"));
+    assert!(
+        prompt.contains("G93, G94, G96, G98, G99, G100, G102, G105, G106, G108 or G109 above)")
+    );
     assert!(prompt.contains("with the conclusion `cancelled` on its newest head"));
 }
 
@@ -340,15 +344,15 @@ fn the_rule_for_a_new_worker_issue_has_a_step_a_field_and_a_prompt_sentence() {
     assert!(steps.contains("(G99, below)"));
     assert!(main.contains("### A new issue that a worker run opened with no stage label (G99)"));
     assert!(main.contains("Another exception: G99 (below)"));
-    assert!(
-        main.contains("G98, G99, G100, G102, G105, G106 and G108 are the only other label changes")
-    );
+    assert!(main.contains(
+        "G98, G99, G100, G102, G105, G106, G108 and G109 are the only other label changes"
+    ));
     assert!(main.contains("Label at most 10 issues in one pass under this rule."));
     assert!(main.contains("<!-- aw:unlabelled held=<n>,<n> -->"));
     assert!(main.contains("A younger issue that a worker run opened does not wait for this age"));
     let prompt = read("ROUTINE-PROMPT.md");
     assert!(prompt.contains("Under G99 of the skill only:"));
-    assert!(prompt.contains("G96, G98, G99, G100, G102, G105, G106 or G108 above)"));
+    assert!(prompt.contains("G96, G98, G99, G100, G102, G105, G106, G108 or G109 above)"));
 }
 
 #[test]
@@ -380,7 +384,7 @@ fn the_rule_for_a_false_worker_criterion_has_a_step_and_a_prompt_sentence() {
     assert!(read("special-desk-decisions.md").contains("see G100 in `SKILL.md`"));
     let prompt = read("ROUTINE-PROMPT.md");
     assert!(prompt.contains("Under G100 of the skill only:"));
-    assert!(prompt.contains("G98, G99, G100, G102, G105, G106 or G108 above)"));
+    assert!(prompt.contains("G98, G99, G100, G102, G105, G106, G108 or G109 above)"));
     // faberline/aw#839: a tdd `blocked` signal, and the spec run that must block.
     assert!(steps.contains("Spec or tdd `blocked` signals"));
     for text in [
@@ -457,13 +461,15 @@ fn g105_lets_the_supervisor_close_a_covered_issue_within_tight_limits() {
     assert!(main.contains(
         "- G105: close as not planned an open issue that an earlier owner answer covers."
     ));
-    assert!(main.contains("`special-desk-decisions.md` (G21, G54, G102, G103, G105, G106, G108)"));
+    assert!(
+        main.contains("`special-desk-decisions.md` (G21, G54, G102, G103, G105, G106, G108, G109)")
+    );
     assert!(main.contains("(G105, below)"));
     assert!(main.contains("except under G21, G54, G60, G90 and G105 (below)"));
     assert!(main.len() < 240_000, "SKILL.md has {} bytes", main.len());
     // The prompt has the sentence and the number in both exception lists.
     assert!(prompt.contains("Under G105 of the skill only:"));
-    assert!(prompt.contains("G99, G100, G102, G105, G106 or G108 above), merge"));
+    assert!(prompt.contains("G99, G100, G102, G105, G106, G108 or G109 above), merge"));
     assert!(prompt.contains("(except under G21, G54, G60, G90 or G105 above,"));
     assert!(prompt.contains(
         "(at most 3 issues in one run); under G105, make no payment, tag or workflow start"
@@ -619,17 +625,19 @@ fn g108_opens_the_issue_in_the_other_repository_only_with_source_evidence_at_a_r
         "### A cause in another repository that a spec signal proves (G79)",
     );
     assert!(g79.contains("Test G108 (below) first"));
-    assert!(g79.contains("and G79 and G108 do not open the issue"));
+    assert!(g79.contains("and G79, G108 and G109 do not open the issue"));
     assert!(main.contains("Another exception: G108 (below)"));
     assert!(main.contains("(G108, below)"));
     assert!(main.contains("- G108: a cause in another repository that a `blocked` signal proves with the code at a release tag."));
-    assert!(decisions.contains("each write in another repository, except under G79 and G108."));
+    assert!(
+        decisions.contains("each write in another repository, except under G79, G108 and G109.")
+    );
     assert!(main.len() < 240_000, "SKILL.md has {} bytes", main.len());
     // The prompt has the sentence, the create list, the label list and the core line.
     assert!(prompt.contains("Under G108 of the skill only:"));
-    assert!(prompt.contains("G78, G79, G85, G98, G102 or G108 below)"));
+    assert!(prompt.contains("G78, G79, G85, G98, G102, G108 or G109 below)"));
     assert!(prompt.contains(
-        "- faberline/core: read only. No writes, except the one G79 or G108 issue above."
+        "- faberline/core: read only. No writes, except the one G79, G108 or G109 issue above."
     ));
     assert!(prompt.contains(
         "(at most 1 new issue in one run); under G108, make no other write in the other repository"
@@ -638,4 +646,93 @@ fn g108_opens_the_issue_in_the_other_repository_only_with_source_evidence_at_a_r
     // G107 changes no label and closes nothing: it is in no exception list.
     assert!(!prompt.contains("G107 above)"));
     assert!(!prompt.contains("G107 or"));
+}
+
+#[test]
+fn g109_opens_an_investigation_issue_for_logs_of_another_repository_with_no_proved_cause() {
+    // faberline/aw#875.
+    let main = read("SKILL.md");
+    let decisions = read("special-desk-decisions.md");
+    let prompt = read("ROUTINE-PROMPT.md");
+    let rule = rule_of(
+        &decisions,
+        "### A failure with logs from another repository and no proved cause (G109)",
+    );
+    for text in [
+        "faberline/aw#874",
+        "faberline/aw#875",
+        "Test G79 and G108 first.",
+        "you open ONE investigation issue in the other repository yourself",
+        // Branch: all five conditions are true.
+        "is a spec signal with the outcome `blocked`",
+        "The issue has `expedite`, or it is the issue for a red `main` (G28).",
+        "The signal names another repository as the place of the cause",
+        "The signal gives a run id, a job id and log lines.",
+        "they have a module path of a crate, and that crate is in the other repository",
+        "every change in `<target>` that it can name weakens a test, a threshold or a timeout",
+        "Search the closed issues too, and name each closed issue that had the same symptom.",
+        "The issue needs no payment, no paid run, no tag and no change of product direction.",
+        // The text of the new issue.
+        "It does not give a hypothesis as a fact.",
+        "`The cause is NOT proved. No one read the code of <owner>/<repo> for this.`",
+        "each hypothesis of the signal as a list item that starts with `Hypothesis:`",
+        "`If the evidence shows that the cause is not in <owner>/<repo>, say so with the evidence and stop with blocked.`",
+        "`Waits for: none`, alone on its line",
+        "`stage:spec`, `agent:claude` and the priority label of the waiting issue (`p2` when it has none)",
+        "Add `expedite` only when the waiting issue has `expedite`.",
+        "one line `Waits for: <owner>/<repo>#<number>`, alone on its line",
+        "Post one comment on the waiting issue",
+        // Branch: the log lines are not from code of the other repository.
+        "Log lines that come only from code of `<target>` do not count.",
+        // Branch: a change in the target that weakens nothing, or a signal that rules out nothing.
+        "When the signal names a change in `<target>` that weakens nothing, this rule does not apply",
+        "A signal that says nothing about a change in `<target>` does not count.",
+        // Branch: another false condition.
+        "When one of them is false, do not use this rule: the item goes to the desk as before",
+        // Branch: an open issue already covers the symptom.
+        "when an open issue of step 4 covers the symptom, open no new issue, and do steps 8 to 10 with its number",
+        // Branch: the issue cannot be created.
+        "When the issue cannot be created (HTTP 403 or 404), open the `decision` item as before (G57)",
+        // Branch: G79 or G108 already opened an issue in this run.
+        "At most 1 new issue in one run, counted together with G79 and G108",
+        "open none under this rule",
+        "Post no comment there.",
+        "Do not change a test, a threshold or a timeout of `<target>` under this rule.",
+        "Never start a paid run, dispatch a workflow, change a pin or push a tag under this rule.",
+        // Branch: the stored prompt does not have the sentence.
+        "Without that sentence, G109 does not run: keep the old path, and send the item to the desk as a `中控可決定` item",
+    ] {
+        assert!(rule.contains(text), "G109 does not say: {text}");
+    }
+    // G79 and G108 send the case to G109 before the desk.
+    let g79 = rule_of(
+        &main,
+        "### A cause in another repository that a spec signal proves (G79)",
+    );
+    assert!(g79.contains("When G108 does not apply either, test G109 (below)"));
+    let g108 = rule_of(
+        &decisions,
+        "### A cause in another repository that a `blocked` signal proves with the code at a release tag (G108)",
+    );
+    assert!(g108.contains("goes to the desk, test G109 (below)."));
+    assert!(main.contains("Another exception: G109 (below)"));
+    assert!(main.contains("(G109, below)"));
+    assert!(
+        main.contains("- G109: a failure with logs from another repository and no proved cause.")
+    );
+    assert!(decisions.contains("G102, G106, G108 or G109) whose checks pass"));
+    assert!(main.len() < 240_000, "SKILL.md has {} bytes", main.len());
+    // The prompt has the sentence, the create list, the label list and the core line.
+    assert!(prompt.contains("Under G109 of the skill only:"));
+    assert!(prompt.contains("push no tag. Under G109 of the skill only:"));
+    assert!(prompt.contains("G78, G79, G85, G98, G102, G108 or G109 below)"));
+    assert!(prompt.contains("G99, G100, G102, G105, G106, G108 or G109 above), merge"));
+    assert!(prompt.contains(
+        "- faberline/core: read only. No writes, except the one G79, G108 or G109 issue above."
+    ));
+    assert!(prompt.contains(
+        "(at most 1 new issue in one run, counted together with G79 and G108); under G109, make no other write in the other repository"
+    ));
+    assert!(prompt.contains("Since faberline/aw#875"));
+    assert!(prompt.contains("Without them, G109 does not run: the supervisor keeps the old path"));
 }

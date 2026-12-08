@@ -91,6 +91,7 @@ The routine prompt must list the G78 label writes; without them, the issue has n
 Another exception: G79 (below) lets you open one issue in another repository that an aw routine serves, when a spec `blocked` signal of `<target>` proves the cause is there.
 The routine prompt must list the G79 write; without it, G79 does not run, and the item goes to the desk as a `中控可決定` item.
 Another exception: G108 (below) lets you open that issue for a spec or tdd `blocked` signal whose evidence is the code at the newest release tag of the other repository. It works only with the `G108` sentence of `ROUTINE-PROMPT.md`; without it the item goes to the desk.
+Another exception: G109 (below) lets you open one investigation issue there for a spec `blocked` signal with CI logs from code of the other repository and no proved cause. It works only with the `G109` sentence of `ROUTINE-PROMPT.md`; without it the item goes to the desk.
 Another exception: G80 (below) lets you add `expedite` to an open child of a split parent that had `expedite`.
 The routine prompt must list the G80 label write; without it, G80 does not run, and the label change goes to the desk.
 Another exception: G82 (below) uses the G21 label writes to remove `blocked` from an issue whose tdd download only the routine network refuses.
@@ -260,6 +261,7 @@ Look only at these:
 - bb. A G88 item whose recommended option only narrows a criterion that the split wrote (G106, below).
 - bc. In a full run: each issue of G89 whose targets you all read as closed completed (G107, below).
 - bd. Spec or tdd `blocked` signals that name another repository as the place of the fix, with no CI run as evidence (G108, below).
+- be. Spec `blocked` signals with CI logs from code of another repository and no proved cause (G109, below).
 
 ### 5. Find root causes before you act
 
@@ -517,7 +519,7 @@ Do not send push notifications.
 
 These rule groups are read only in the case that they name. Read the file with `Read`; it is in the same folder as this file. The rule numbers stay the same. A step that cites one of these rules with "below" means that file.
 
-- Read `special-desk-decisions.md` (G21, G54, G102, G103, G105, G106, G108) when you write a `中控可決定` item, when a `blocked` signal names another repository as the place of the fix, when a `blocked` signal needs a number that nothing measured, when an open decision issue has a desk answer that you may carry out yourself, when a label-only desk decision waits, or when a blocked signal says that the issue text and the spec or the tests do not agree.
+- Read `special-desk-decisions.md` (G21, G54, G102, G103, G105, G106, G108, G109) when you write a `中控可決定` item, when a `blocked` signal names another repository as the place of the fix, when a `blocked` signal needs a number that nothing measured, when an open decision issue has a desk answer that you may carry out yourself, when a label-only desk decision waits, or when a blocked signal says that the issue text and the spec or the tests do not agree.
 - Read `special-blocked-recheck.md` (G10, G53, G101, G107) when a blocked issue is new or changed, when the blocker of a blocked issue may be closed, in the stale block sweep, or when each target of a G89 wait is closed as completed.
 - Read `special-release-check.md` (G71, G75, G76, G78, G92, G93, G104) when the queue is empty or each open stage issue waits for a release, when the fix of a user report is in no release, when a paid release run failed, before a `decision` item for a paid step or a tag of a release, and before you write that a release or a receipt is ready or costs nothing.
 - Read `special-split-proposed.md` (G17) when an issue has a split proposed and no child issues.
@@ -540,6 +542,7 @@ Each of these rules is in `special-desk-decisions.md`:
 - G105: close as not planned an open issue that an earlier owner answer covers.
 - G106: the narrowing option of a G88 item is executed in the same pass.
 - G108: a cause in another repository that a `blocked` signal proves with the code at a release tag.
+- G109: a failure with logs from another repository and no proved cause.
 
 This rule is in `special-blocked-recheck.md`:
 
@@ -905,7 +908,7 @@ Do not open a `decision` issue for this.
 This rule has limits:
 
 - It applies only to an issue that this run created for a red `main`.
-- Do not add or change a `stage:*`, `agent:*` or `expedite` label on any other issue. G21, G41, G49, G54, G76, G80, G83, G85, G86, G87, G90, G91, G92, G93, G94, G96, G98, G99, G100, G102, G105, G106 and G108 are the only other label changes.
+- Do not add or change a `stage:*`, `agent:*` or `expedite` label on any other issue. G21, G41, G49, G54, G76, G80, G83, G85, G86, G87, G90, G91, G92, G93, G94, G96, G98, G99, G100, G102, G105, G106, G108 and G109 are the only other label changes.
 - When the fix needs a choice between two options, open a `decision` issue as before (step 5).
 
 #### A release blocker (expedite by decision)
@@ -1489,7 +1492,7 @@ The item is `類型：中控可決定` when the recommended option (the first on
 
 1. It keeps the acceptance criteria of the issue as written.
 2. It starts no paid run, and it needs no tag.
-3. Outside `<target>`, it needs only a new issue in another Faberline cloud repository. The desk opens that issue. You do not write in another repository (G54). The exception is G79 (below): when the signal proves the cause with a run, a job and log lines, you open that issue yourself, and no `decision` item is necessary. G108 (below) is the same exception for a spec or tdd signal whose evidence is the code at the newest release tag.
+3. Outside `<target>`, it needs only a new issue in another Faberline cloud repository. The desk opens that issue. You do not write in another repository (G54). The exception is G79 (below): when the signal proves the cause with a run, a job and log lines, you open that issue yourself, and no `decision` item is necessary. G108 (below) is the same exception for a spec or tdd signal whose evidence is the code at the newest release tag. G109 (below) is the exception for CI logs with no proved cause.
 
 The item stays `類型：需要使用者` when the recommended option does one of these:
 
@@ -1876,7 +1879,7 @@ You open the issue in the other repository yourself, and you open no `decision` 
 3. No open issue in the other repository covers the failure. Search its open issues for the test name and for the run id (G43): `gh api "search/issues?q=repo:<owner>/<repo>+is:issue+is:open+<test name>"`, then the same with the run id.
 4. The issue asks for no payment, no paid run, no tag and no change of product direction.
 
-When one of them is false, do not use this rule. Test G108 (below) first: it is for a spec or tdd signal with no CI run, whose evidence is the code at the newest release tag. When G108 does not apply either, follow G57 and G54: the item goes to the desk as before. When an open issue of step 3 covers the failure, use it: do step 7 with its number, and open nothing.
+When one of them is false, do not use this rule. Test G108 (below) first: it is for a spec or tdd signal with no CI run, whose evidence is the code at the newest release tag. When G108 does not apply either, test G109 (below): it is for CI logs from code of the other repository with no proved cause. When no rule applies, follow G57 and G54: the item goes to the desk as before. When an open issue of step 3 covers the failure, use it: do step 7 with its number, and open nothing.
 
 Then:
 
@@ -1905,7 +1908,7 @@ The routine prompt must list the G79 write. Without it, G79 does not run: send t
 
 A spec `blocked` signal can ask the desk to open an issue in another repository, for example with the words "The desk opens it" (evidence, 2026-12-04: faberline/aw#824. The spec run of 21:19 UTC on faberline/lumen#538, with `expedite`, asked for a faberline/core issue. The desk opened faberline/core#744).
 
-When the newest aw signal of an issue of `<target>` is such a signal, and G79 and G108 do not open the issue (a condition is false, or the routine prompt does not list the write), you must not wait for a later signal or pass. In the same pass:
+When the newest aw signal of an issue of `<target>` is such a signal, and G79, G108 and G109 do not open the issue (a condition is false, or the routine prompt does not list the write), you must not wait for a later signal or pass. In the same pass:
 
 - an open issue of the other repository already covers it: do step 7 with its number (G15);
 - otherwise open or update the `decision(<repo>)` issue in faberline/aw (search first, step 6). Its type is `類型：中控可決定`, unless a case of step 8 makes it `需要使用者`. Its `執行清單` names the other repository, and gives the title and the whole body of the wanted issue and the edit of the `Waits for:` line.
