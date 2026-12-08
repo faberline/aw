@@ -1,7 +1,8 @@
 //! `aw desk patrol`: read every repository and list what the desk must look at.
 
+use crate::domain::desk::advisories::{self, Report as AdvisoryReport};
 use crate::domain::desk::checks::{self, Settings};
-use crate::domain::desk::ports::DeskSource;
+use crate::domain::desk::ports::{AdvisorySource, DeskSource};
 use crate::domain::desk::report::Report;
 
 /// Patrol `repos` (full `owner/name`) and the aw repository `aw_repo`.
@@ -51,6 +52,56 @@ pub fn patrol(
         all
     });
     Report::new(sections)
+}
+
+/// `aw desk advisories`: read the newest dependency audit of each repository;
+/// when one names an advisory, read the lock files and the open issues of
+/// every repository. A read that panics is a repository that was not read.
+pub fn advisories(source: &(dyn AdvisorySource + Sync), repos: &[String]) -> AdvisoryReport {
+    let audits = each(repos, |repo| source.audit(repo));
+    if advisories::sections(&audits).1.is_empty() {
+        return advisories::report(&audits, &[]);
+    }
+    let holdings = each(repos, |repo| source.holdings(repo));
+    advisories::report(&audits, &holdings)
+}
+
+/// One read for each repository, each in its own thread, in the given order.
+fn each<T: Send>(
+    repos: &[String],
+    read: impl Fn(&str) -> Result<T, String> + Sync,
+) -> Vec<(String, Result<T, String>)> {
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = repos
+            .iter()
+            .map(|repo| {
+                let read = &read;
+                scope.spawn(move || read(repo))
+            })
+            .collect();
+        handles
+            .into_iter()
+            .zip(repos)
+            .map(|(h, repo)| {
+                let read = h
+                    .join()
+                    .unwrap_or_else(|_| Err("the read panicked".to_string()));
+                (repo.clone(), read)
+            })
+            .collect()
+    })
+}
+
+/// The repositories of `aw desk advisories`: `repos`, then aw when `aw_repo`
+/// is given. A repository is named once.
+pub fn advisory_repos(repos: &[String], aw_repo: Option<&str>) -> Vec<String> {
+    let mut all: Vec<String> = Vec::new();
+    for repo in repos.iter().map(String::as_str).chain(aw_repo) {
+        if !all.iter().any(|r| r == repo) {
+            all.push(repo.to_string());
+        }
+    }
+    all
 }
 
 /// The full `owner/name` of each repository to patrol and of aw. A name in
