@@ -1,4 +1,4 @@
-# aw-supervisor: Execute a desk decision: G21, G54, G102, G103, G105, G106 and G108
+# aw-supervisor: Execute a desk decision: G21, G54, G102, G103, G105, G106, G108 and G109
 
 This file is part of the `aw-supervisor` skill. `SKILL.md` says when to read it.
 The rules keep their numbers and their text. The Extra rules of `SKILL.md` apply to them.
@@ -290,7 +290,7 @@ Use this rule each time you write `類型：中控可決定` on an item of this 
 
 1. Write the `執行清單` of the recommended option with one write on each line. A line that has two writes becomes two lines.
 2. At the end of each line, write who does it:
-   - `（supervisor：G<n>）`, with the rule that allows the write: the list of allowed writes of G54, or a rule that has a write of its own (for example G21, G53, G79, G83, G85, G102, G106 or G108) whose checks pass and whose sentence is in the routine prompt.
+   - `（supervisor：G<n>）`, with the rule that allows the write: the list of allowed writes of G54, or a rule that has a write of its own (for example G21, G53, G79, G83, G85, G102, G106, G108 or G109) whose checks pass and whose sentence is in the routine prompt.
    - `（中控：<the rule or the missing sentence that stops you>）`, for example `（中控："Never in G54"，關閉沒有 split 或 replace 的 issue）` or `（中控：routine prompt 沒有 G90 句子）`.
    No line stays without one of the two. "Not sure" is not a rule: read the list of allowed writes of G54 and the routine prompt again.
 3. **Each line is a supervisor line.** Execute the list in this pass, with the checks, the order, the limits and the record of G54. Open no `decision` issue. Then post the result: one comment on the issue of `<target>` that names each write, and one board line under `這一輪做了什麼` with the links.
@@ -304,7 +304,7 @@ These lines are desk lines:
 - A close as not planned of an issue that is not split or replaced, when G105 (below) does not allow it: no recorded answer that you can link, an answer that does not cover the issue, an issue that G105 excludes, or no `G105` sentence in the routine prompt ("Never in G54"; evidence: faberline/aw#851). Post the comment, keep `blocked` and the stage label, and give the close to the desk. After the close, G83 removes the labels.
 - When G105 allows the close, the line is `（supervisor：G105）`.
 - A close as completed, except under G60 and G90.
-- Each other line of the "Never in G54" list, and each write in another repository, except under G79 and G108.
+- Each other line of the "Never in G54" list, and each write in another repository, except under G79, G108 and G109.
 
 This rule adds no write, and the routine prompt needs no new sentence for it. The close of an issue that an earlier owner answer covers is the write of G105.
 
@@ -376,7 +376,7 @@ You open the issue in the other repository yourself, and you open no `decision` 
 3. **No open issue covers it.** Search the open issues of that repository for the file, the function and the symptom (G43). Search the closed issues too, and name each closed issue that asked for the same thing.
 4. **Nothing else changes.** The new issue changes no data, no acceptance criterion of an existing issue, no cost, no label of another issue and no product direction. It weakens no test and no threshold. It needs no payment, no paid run and no tag.
 
-When one of them is false, do not use this rule: the item goes to the desk as before (G57, G54, and "An issue that a spec signal asks the desk to open in another repository" of G79). The one exception: when an open issue of step 3 covers the defect, open no new issue, and do steps 7 to 9 with its number.
+When one of them is false, do not use this rule: the item goes to the desk as before (G57, G54, and "An issue that a spec signal asks the desk to open in another repository" of G79). The one exception: when an open issue of step 3 covers the defect, open no new issue, and do steps 7 to 9 with its number. Before an item with CI log lines and no proved cause goes to the desk, test G109 (below).
 
 Then:
 
@@ -401,3 +401,44 @@ Limits:
 - Never start a paid run, dispatch a workflow, change a pin or push a tag under this rule.
 
 The routine prompt must list the G108 writes, with the `G108` sentence of `ROUTINE-PROMPT.md`. Without that sentence, G108 does not run: send the item to the desk as a `中控可決定` item, with the exact title and body of the issue.
+
+### A failure with logs from another repository and no proved cause (G109)
+
+G79 needs a cause that the signal proves. G108 needs the defect read in the code of the other repository at its newest release tag. A spec run can prove with job logs that a failure comes from a dependency in another repository, and still not name the defect in that code. Then the supervisor sent a `中控可決定` item to the desk, and the desk opened the issue by hand (evidence, 2026-12-07: faberline/aw#874. `main` of faberline/tape was red and intermittent, faberline/tape#310. The spec signal gave the run, the jobs and the node log lines of `raft-runtime` of faberline/core, and it said that it read no code of faberline/core. The desk copied the evidence into faberline/core#771 and set the `Waits for:` line about 45 minutes later; the wait can be up to 3 hours. The desk added no judgement). faberline/aw#875 asks for this rule.
+
+Test G79 and G108 first. When they do not open the issue, you open ONE investigation issue in the other repository yourself, and you open no `decision` item, when all of these are true. Read each fact in this pass (G14, G24):
+
+1. **The signal.** The newest aw signal of an open issue of `<target>` is a spec signal with the outcome `blocked`. The issue has `expedite`, or it is the issue for a red `main` (G28). The signal names another repository as the place of the cause, and an aw routine serves that repository (the list of G79, step 1).
+2. **The logs come from code of the other repository.** The signal gives a run id, a job id and log lines. Read the run and the job as step 2 of G79 says, and check that the log lines are in that job. The log lines come from code of the other repository: for example, they have a module path of a crate, and that crate is in the other repository. Name the crate and its path there. Log lines that come only from code of `<target>` do not count.
+3. **The signal rules out a change in `<target>`.** The signal says so in words, and every change in `<target>` that it can name weakens a test, a threshold or a timeout. When the signal names a change in `<target>` that weakens nothing, this rule does not apply: that change is the work. A signal that says nothing about a change in `<target>` does not count.
+4. **No open issue covers the symptom.** Search the open issues of the other repository for the test name, the run id and the error text (G43). Search the closed issues too, and name each closed issue that had the same symptom.
+5. **Nothing else is necessary.** The issue needs no payment, no paid run, no tag and no change of product direction.
+
+When one of them is false, do not use this rule: the item goes to the desk as before (G57, G54, and "An issue that a spec signal asks the desk to open in another repository" of G79). The one exception: when an open issue of step 4 covers the symptom, open no new issue, and do steps 8 to 10 with its number.
+
+Then:
+
+6. Write the body to a file and post it from that file (G26). Open one issue in the other repository. The title names the symptom, the waiting issue and the run id. It does not give a hypothesis as a fact. The body has:
+   - one first line `supervisor <repo>, <date>:` with the link of the waiting issue and of its signal comment;
+   - the evidence: the run id, the job id, the link of the job, the log lines in a code block, and the crate of step 2;
+   - each closed issue of step 4 that had the same symptom, or `none`;
+   - a part `## Not known` with the sentence `The cause is NOT proved. No one read the code of <owner>/<repo> for this.`, and each hypothesis of the signal as a list item that starts with `Hypothesis:`;
+   - `Waits for: none`, alone on its line;
+   - these acceptance criteria: the cause is named with evidence; when the cause is in the other repository, it is fixed there and the failed test of `<target>` passes with the fix; every test, threshold, coverage line and timeout stays as it is; `If the evidence shows that the cause is not in <owner>/<repo>, say so with the evidence and stop with blocked.`
+7. Add only the labels `stage:spec`, `agent:claude` and the priority label of the waiting issue (`p2` when it has none). Add `expedite` only when the waiting issue has `expedite`. Read the issue back (G26).
+8. Edit the body of the waiting issue, as step 7 of G79 says: one line `Waits for: <owner>/<repo>#<number>`, alone on its line. Change no label of the waiting issue: it keeps `blocked` when it has it.
+9. Post one comment on the waiting issue: `supervisor <repo>, <date>: <owner>/<repo>#<number> investigates <the symptom> (run <run id>, job <job id>). The cause is not proved. This issue now waits for it. (G109)`.
+10. Write one line on the board under `這一輪做了什麼`, with the links of the waiting issue and of the other issue.
+
+When the issue cannot be created (HTTP 403 or 404), open the `decision` item as before (G57), with the HTTP status. Do not edit the waiting issue in that case.
+
+Limits:
+
+- At most 1 new issue in one run, counted together with G79 and G108: when this run opened an issue in another repository under G79 or G108, open none under this rule. Write the rest on the board for the next run.
+- Do not write a hypothesis as a cause, in the title, in the body or in the comment.
+- Change no other issue, label, comment or file in the other repository. Post no comment there.
+- Do not remove `blocked` and do not change a `stage:*` label of the waiting issue. When the other issue is closed as completed, G53 and G101 apply.
+- Do not change a test, a threshold or a timeout of `<target>` under this rule.
+- Never start a paid run, dispatch a workflow, change a pin or push a tag under this rule.
+
+The routine prompt must list the G109 writes, with the `G109` sentence of `ROUTINE-PROMPT.md`. Without that sentence, G109 does not run: keep the old path, and send the item to the desk as a `中控可決定` item, with the exact title and body of the issue.
