@@ -64,8 +64,8 @@ Another exception: G33 (below) lets you answer a blocked test issue of the known
 The routine prompt must list the G21 label writes for it; without them, G33 does not run, and the item goes to the desk.
 Another exception: G47 (below) lets you add labels to the issue for a new RustSec advisory, and set its priority label to `p0`.
 The routine prompt must list the G47 label writes; without them, G47 does not run, and the item goes to the desk.
-Another exception: G53 (below) lets you remove `blocked`, set one `stage:*` label and post one comment on a stale blocked issue.
-The routine prompt must list the G53 label writes; without them, G53 only reports on the status board.
+Exception: G53 (below) lets you remove `blocked`, set one `stage:*` label and post one comment on a stale blocked issue.
+The routine prompt must list the G53 label writes; without them, G53 only reports on the board.
 Another exception: G54 (below) lets you execute a `中控可決定` item that has a recommended option: make the children of a split, edit a `Waits for:` line, add or remove `blocked`, and close a split or replaced parent.
 The routine prompt must list the G54 writes; without them, G54 does not run, and the item goes to the desk as before.
 Another exception: G58 (below) lets you remove `blocked` one time from an issue whose tdd or spec run was stopped by a tool refusal.
@@ -220,7 +220,7 @@ Look only at these:
 - m. Issues with a `stage:*` label and no `blocked` label that nobody touched for more than 2 hours (pickup age, G34, below).
 - n. Issues in `stage:review` whose last review signal says that no open pull request closes them (G41, below).
 - o. Sent-back issues that no run touched for more than 2 hours while their stage is in rework-only mode (G42, below).
-- p. Every open issue with `blocked`, not only the changed ones (stale block sweep, G53, below).
+- p. Every open issue with `blocked`, from the `g53:` lines of the check first (stale block sweep, G53, below).
 - q. In a full run: the aw pins of the workflows on the default branch (G67, below).
 - r. An empty queue: no open issue has `stage:spec`, `stage:tdd` or `stage:review`, or each such issue is `blocked` only for a release of `<target>` that does not exist yet (G71, below).
 - s. In a full run: closed issues that still have `blocked`, `stage:spec`, `stage:tdd` or `stage:review` (G72, below).

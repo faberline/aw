@@ -350,7 +350,7 @@ fn queue_empty(f: &RepoFacts, out: &mut Vec<Item>) {
 /// Check 7: A blocked issue whose waits are all closed as completed (`waits-for-done`),
 /// or one of whose waits closed as not planned, that is, split
 /// (`waits-for-split`: the children are the new blockers).
-fn waits_for_done(f: &RepoFacts, out: &mut Vec<Item>) {
+pub(crate) fn waits_for_done(f: &RepoFacts, out: &mut Vec<Item>) {
     for i in f.issues.iter().filter(|i| i.blocked()) {
         let w = i.waits();
         if w.is_empty() || i.on_hold() {
