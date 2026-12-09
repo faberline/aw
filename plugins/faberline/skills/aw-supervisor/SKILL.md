@@ -260,6 +260,7 @@ Look only at these:
 - bb. A G88 item whose recommended option only narrows a criterion that the split wrote (G106, below).
 - bc. In a full run: each issue of G89 whose targets you all read as closed completed (G107, below).
 - bd. Spec or tdd `blocked` signals that name another repository as the place of the fix, with no CI run as evidence (G108, below).
+- be. A change of acceptance text that an earlier owner answer on a closed `decision` issue already picked (G110, below).
 
 ### 5. Find root causes before you act
 
@@ -2153,6 +2154,22 @@ Write the item with these parts:
 Do not execute this item under G21 or G54: an option that narrows a criterion stays outside G54. Execute it under G106 (below) when each check of G106 is true and the routine prompt has the `G106` sentence. In every other case do not edit the criterion yourself: the desk decides and does the writes.
 The item stays `類型：需要使用者` when a check above is `not shown`, when the narrowed criterion removes a case that a test of the default branch covers, or when the criterion is a milestone exit condition.
 This rule adds no write. The routine prompt needs no new line. The writes of the narrowing option are the writes of G106.
+
+### A change of acceptance text that an earlier owner answer already picked (G110)
+
+"Keep the acceptance as written" (G54) says that a change of acceptance text is `類型：需要使用者`. The reason is that the owner accepted the text. That reason does not hold when the owner already chose this direction (evidence, 2026-12-09: faberline/aw#890 for faberline/lumen#725 and #726; the earlier owner answer was faberline/aw#877).
+
+A change of acceptance text is `類型：中控可決定`, and not `類型：需要使用者`, when all of these are true. Read each one in this pass (G14, G19, G24):
+
+1. An earlier owner answer on a closed aw `decision` issue picked the direction of the change. Read the closed issue and the answer itself.
+2. The `decision` issue names that answer: the link and a quote of the owner's words (`shown: <link>`).
+3. The `decision` issue shows that the change matches the answer: it puts the new text and the quoted words side by side, and the answer covers this issue by name, number or stated class.
+
+The change only follows the direction that the owner chose. It does not go beyond it.
+
+The item stays `類型：需要使用者` when the change goes against the earlier answer, when the answer does not cover it, or when a check above is `not shown`.
+
+This rule sets the type only. It adds no write. The writes of the item stay with the desk, unless another rule (G54, G106) allows them. The routine prompt needs no new line.
 
 ### A false criterion that a worker run wrote on a tracking or gap issue (G100)
 

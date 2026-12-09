@@ -65,7 +65,8 @@ fn each_rule_number_is_defined_once() {
         assert_eq!(at.len(), 1, "G{n} is defined in {at:?}");
     }
     let all: Vec<u32> = found.keys().copied().collect();
-    assert_eq!(all, (1..=108).collect::<Vec<u32>>());
+    // G109 is in faberline/aw#878; G110 comes first.
+    assert_eq!(all, (1..=108).chain([110]).collect::<Vec<u32>>());
 }
 
 /// The text of one rule of `SKILL.md`, from its heading to the next rule.
@@ -638,4 +639,26 @@ fn g108_opens_the_issue_in_the_other_repository_only_with_source_evidence_at_a_r
     // G107 changes no label and closes nothing: it is in no exception list.
     assert!(!prompt.contains("G107 above)"));
     assert!(!prompt.contains("G107 or"));
+}
+
+#[test]
+fn g110_lets_the_desk_decide_a_change_that_an_earlier_owner_answer_picked() {
+    // faberline/aw#890.
+    let main = read("SKILL.md");
+    let rule = rule_of(
+        &main,
+        "### A change of acceptance text that an earlier owner answer already picked (G110)",
+    );
+    for text in [
+        "`類型：中控可決定`, and not `類型：需要使用者`",
+        "closed aw `decision` issue",
+        "the link and a quote of the owner's words",
+        "shows that the change matches the answer",
+        "when the change goes against the earlier answer, when the answer does not cover it",
+        "It adds no write.",
+        "The routine prompt needs no new line.",
+    ] {
+        assert!(rule.contains(text), "G110 does not say: {text}");
+    }
+    assert!(main.contains("(G110, below)"));
 }
