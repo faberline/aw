@@ -526,14 +526,14 @@ fn a_wait_closed_as_not_planned_is_a_split_and_not_done() {
 fn a_comment_that_says_now_waits_for_replaces_the_body_line() {
     // lumen#383: the body names #379 (closed); the comment says #382 (open).
     let mut i = blocked(1, "Waits for: #379");
-    i.comments = comment("Supervisor sweep: now waits for #382");
+    i.comments = comment("Supervisor sweep:\nWaits for: #382");
     let mut f = facts(vec![i.clone()]);
     f.closed_refs = vec!["#379".into()];
     assert!(done_or_split(&f).is_empty());
     f.closed_refs = vec!["#382".into()];
     assert_eq!(done_or_split(&f), ["waits-for-done #1 issue 1"]);
     // som#304: the desk says blocked until two issues are merged.
-    i.comments = comment("desk: blocked until #308, #309 are merged");
+    i.comments = comment("desk:\nWaits for: #308, #309");
     assert_eq!(
         i.waits().iter().map(|p| p.show()).collect::<Vec<_>>(),
         ["#308", "#309"]
@@ -555,7 +555,7 @@ fn a_reason_in_any_comment_or_label_counts() {
     let mut desk = blocked(1, "");
     desk.comments = vec![
         CommentFact {
-            body: "desk: blocked until #325 is merged".into(),
+            body: "Waits for: #325".into(),
             created_at: NOW.into(),
         },
         CommentFact {
@@ -745,7 +745,7 @@ fn the_gh_reader_reads_the_split_state_the_workflow_path_and_the_pr_issue() {
 #[test]
 fn a_comment_reference_with_a_repo_name_is_that_repo() {
     let mut i = issue(2, &["blocked"], "2026-11-20T01:00:00Z");
-    i.comments = comment("Waits for aw#195 and faberline/reach#7 and #9");
+    i.comments = comment("Waits for: aw#195 and faberline/reach#7 and #9");
     let shown: Vec<String> = i.waits().iter().map(|p| p.show()).collect();
     assert_eq!(shown, vec!["aw#195", "faberline/reach#7", "#9"]);
 }
@@ -812,14 +812,10 @@ fn blocked_with(number: u64, body: &str, comment_text: &str) -> IssueFact {
 #[test]
 fn a_bare_number_after_a_named_one_is_in_that_repository() {
     // lumen#533: `core#600, #601 and #602` named three issues of core.
-    let i = blocked_with(
-        533,
-        "",
-        "now waits for core#600, #601, #602 and #603 in a core release tag",
-    );
+    let i = blocked_with(533, "", "Waits for: core#600, #601, #602 and #603");
     let shown: Vec<String> = i.waits().iter().map(|p| p.show()).collect();
     assert_eq!(shown, ["core#600", "core#601", "core#602", "core#603"]);
-    let i = blocked_with(1, "", "waits for #5 and faberline/core#7, #8");
+    let i = blocked_with(1, "", "Waits for: #5 and faberline/core#7, #8");
     let shown: Vec<String> = i.waits().iter().map(|p| p.show()).collect();
     assert_eq!(shown, ["#5", "faberline/core#7", "faberline/core#8"]);
 }
@@ -954,4 +950,44 @@ fn the_patrol_reads_the_repositories_in_parallel() {
     assert!(!report.has_unknown(), "{}", report.markdown());
     let names: Vec<_> = report.sections.iter().map(|s| s.name.as_str()).collect();
     assert_eq!(names, ["o/a", "o/b", "o/c", "o/aw"]);
+}
+
+#[test]
+fn an_older_sentence_comment_does_not_replace_the_body_waits_for_line() {
+    // lumen#684: the body names #699 #700; an older comment says
+    // `blocked: waits for #683 (open)` and #683 closed as not planned.
+    let mut i = blocked(1, "Waits for: #699 #700");
+    i.body_edited_at = "2026-12-09T07:32:00Z".into();
+    i.comments = vec![CommentFact {
+        body: "blocked: waits for #683 (open)".into(),
+        created_at: "2026-12-08T00:00:00Z".into(),
+    }];
+    let mut f = facts(vec![i]);
+    f.split_refs = vec!["#683".into()];
+    assert!(done_or_split(&f).is_empty());
+}
+
+#[test]
+fn waits_for_none_in_the_body_beats_an_older_comment() {
+    // lumen#78: the body says `Waits for: none`; an older comment names closed issues.
+    let mut i = blocked(1, "Waits for: none");
+    i.body_edited_at = "2026-12-09T07:32:00Z".into();
+    i.comments = vec![CommentFact {
+        body: "Waits for: core#690 #691 #692".into(),
+        created_at: "2026-12-08T00:00:00Z".into(),
+    }];
+    let mut f = facts(vec![i]);
+    f.closed_refs = vec!["core#690".into(), "core#691".into(), "core#692".into()];
+    assert!(done_or_split(&f).is_empty());
+}
+
+#[test]
+fn a_newer_comment_with_its_own_waits_for_line_replaces_the_body() {
+    let mut i = blocked(1, "Waits for: #1");
+    i.body_edited_at = "2026-12-08T00:00:00Z".into();
+    i.comments = vec![CommentFact {
+        body: "Waits for: #2".into(),
+        created_at: "2026-12-09T00:00:00Z".into(),
+    }];
+    assert_eq!(i.waits()[0].show(), "#2");
 }

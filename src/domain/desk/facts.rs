@@ -21,6 +21,9 @@ pub struct IssueFact {
     pub labels: Vec<String>,
     pub updated_at: String,
     pub body: String,
+    /// When the body was last edited (`lastEditedAt`, else the creation time).
+    /// Empty when unknown: then every comment is newer.
+    pub body_edited_at: String,
     /// Every comment, oldest first. Read for `blocked` issues only.
     pub comments: Vec<CommentFact>,
 }
@@ -100,19 +103,44 @@ impl IssueFact {
         waits::parse(&strip_parens(&self.body)).prerequisites
     }
 
-    /// What the issue waits for now. The newest comment that names a wait
-    /// (`now waits for #A, #B`, `blocked until #A is merged`) replaces the
-    /// `Waits for:` line of the body. Text in parentheses names no blocker
-    /// (`Waits for: #7 (child A2 of #4)` waits for #7 only).
+    /// What the issue waits for now. The `Waits for:` line of the body is the
+    /// source of truth. A comment replaces it only when it is newer than the
+    /// body edit and has its own line that starts with `Waits for:`. A
+    /// lowercase "waits for" inside a sentence never counts, and
+    /// `Waits for: none` names no blocker. Text in parentheses names no
+    /// blocker (`Waits for: #7 (child A2 of #4)` waits for #7 only).
     pub fn waits(&self) -> Vec<Prerequisite> {
         for c in self.comments.iter().rev() {
-            let found = comment_waits(&c.body);
-            if !found.is_empty() {
+            if !self.body_edited_at.is_empty() && c.created_at <= self.body_edited_at {
+                continue;
+            }
+            if let Some(found) = line_waits(&c.body) {
                 return found;
             }
         }
         self.body_waits()
     }
+}
+
+/// The blockers of the lines of `text` that start with `Waits for:`. `None`
+/// when no line does or each says `none`.
+fn line_waits(text: &str) -> Option<Vec<Prerequisite>> {
+    let mut found: Option<Vec<Prerequisite>> = None;
+    for line in text.lines() {
+        let Some(rest) = line.trim_start().strip_prefix("Waits for:") else {
+            continue;
+        };
+        if waits::says_none(rest) {
+            continue;
+        }
+        let list = found.get_or_insert_with(Vec::new);
+        for p in comment_references(&strip_parens(rest)) {
+            if !list.contains(&p) {
+                list.push(p);
+            }
+        }
+    }
+    found
 }
 
 /// `text` without `( ... )` parts. An open bracket ends at the line end.
