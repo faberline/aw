@@ -23,6 +23,12 @@ const MAX_LOCKS: usize = 20;
 /// One GET of the GitHub API. Tests give a fake.
 pub trait Api {
     fn get(&self, path: &str) -> Result<String, String>;
+
+    /// The `lastEditedAt` of the body of an issue, if the API can tell. The
+    /// REST API cannot, so the default says nothing.
+    fn body_edited_at(&self, _repo: &str, _number: u64) -> Option<String> {
+        None
+    }
 }
 
 /// The real API: `gh api <path>`.
@@ -31,6 +37,23 @@ pub struct GhApi;
 impl Api for GhApi {
     fn get(&self, path: &str) -> Result<String, String> {
         run("gh", &["api", path], None).map_err(|e| format!("gh api {path}: {}", e.0))
+    }
+
+    fn body_edited_at(&self, repo: &str, number: u64) -> Option<String> {
+        let (owner, name) = repo.split_once('/')?;
+        let query = format!(
+            "query{{repository(owner:\"{owner}\",name:\"{name}\"){{issue(number:{number}){{lastEditedAt}}}}}}"
+        );
+        let out = run(
+            "gh",
+            &["api", "graphql", "-f", &format!("query={query}")],
+            None,
+        )
+        .ok()?;
+        let v: Value = serde_json::from_str(&out).ok()?;
+        v["data"]["repository"]["issue"]["lastEditedAt"]
+            .as_str()
+            .map(str::to_string)
     }
 }
 
@@ -103,6 +126,7 @@ impl<A: Api> GhDesk<A> {
                 title: text(&row["title"]),
                 updated_at: text(&row["updated_at"]),
                 body: text(&row["body"]),
+                body_edited_at: text(&row["created_at"]),
                 labels: row["labels"]
                     .as_array()
                     .map(|a| a.iter().map(|l| text(&l["name"])).collect())
@@ -110,6 +134,9 @@ impl<A: Api> GhDesk<A> {
                 comments: Vec::new(),
             };
             if issue.blocked() {
+                if let Some(at) = self.api.body_edited_at(repo, issue.number) {
+                    issue.body_edited_at = at;
+                }
                 issue.comments = self.issue_comments(repo, issue.number)?;
             }
             issues.push(issue);
