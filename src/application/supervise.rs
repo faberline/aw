@@ -12,7 +12,7 @@ use crate::domain::supervise::core_pin::{
 use crate::domain::supervise::untagged::{self, Untagged};
 use crate::domain::supervise::{
     Reason, SuperviseSource, Waiting, decide_all, expedite, may_be_unclaimable,
-    names_other_repo_wait, snapshot, unclaimable, unlabelled, unreadable_wait,
+    names_other_repo_wait, snapshot, stale_blocks, unclaimable, unlabelled, unreadable_wait,
 };
 
 /// The answer of the check.
@@ -60,6 +60,9 @@ pub struct Check {
     /// list is then empty, the line says `unlabelled_new=unread`, and the
     /// check keeps the result that it has without it.
     pub unlabelled_note: Option<String>,
+    /// One `g53:` line for each blocked issue that waits only for closed
+    /// issues, or for one that a split closed (faberline/aw#896).
+    pub stale_blocks: Vec<String>,
 }
 
 /// Issue numbers as the value of a field of the line: `7,9` or `none`.
@@ -294,6 +297,7 @@ pub fn check(
             Ok(found) => (found, None),
             Err(e) => (Vec::new(), Some(e)),
         };
+    let stale = stale_blocks(&facts);
     let waiting = Waiting {
         red: snap.red,
         unclaimable: !stuck.is_empty(),
@@ -302,6 +306,7 @@ pub fn check(
         expedite_blocker: !expedite_blockers.is_empty(),
         untagged: untagged_waits,
         unlabelled_new: !unlabelled_new.is_empty(),
+        stale_block: !stale.is_empty(),
     };
     let (quick, reason, full_age_min) = decide_all(&snap.fp, board.as_deref(), now, waiting);
     let last_fp = board
@@ -327,5 +332,6 @@ pub fn check(
         untagged_note,
         unlabelled_new,
         unlabelled_note,
+        stale_blocks: stale,
     })
 }

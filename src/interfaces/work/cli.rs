@@ -1031,6 +1031,9 @@ pub fn run_metadoc(services: MetaServices<'_>, paths: &[String], format: ReportF
 /// Print the quick exit line. Exit 0 for a quick exit, 2 for a full run.
 pub fn run_supervise_check(check: &crate::application::supervise::Check) -> Exit {
     println!("{check}");
+    for line in &check.stale_blocks {
+        println!("{line}");
+    }
     if let Some(note) = &check.core_note {
         eprintln!("aw: core pin not read, the check keeps its result: {note}");
     }

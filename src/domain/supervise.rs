@@ -297,6 +297,9 @@ pub enum Reason {
     /// The fingerprint is the same, but a new issue that a worker run opened
     /// has no stage label (G99).
     UnlabelledNew,
+    /// The fingerprint is the same, but a `blocked` issue waits only for
+    /// closed issues, or for one that a split closed (G53).
+    StaleBlock,
     NoBoard,
     NoMarker,
     Changed,
@@ -314,6 +317,7 @@ impl Reason {
             Reason::ExpediteBlocker => "expedite-blocker",
             Reason::UntaggedRelease => "untagged-release",
             Reason::UnlabelledNew => "unlabelled-new",
+            Reason::StaleBlock => "stale-block",
             Reason::NoBoard => "no-board",
             Reason::NoMarker => "no-marker",
             Reason::Changed => "changed",
@@ -340,6 +344,8 @@ pub struct Waiting {
     pub untagged: bool,
     /// A new issue of a worker run has no stage label (G99).
     pub unlabelled_new: bool,
+    /// A `blocked` issue waits only for closed issues or for a split (G53).
+    pub stale_block: bool,
 }
 
 impl Waiting {
@@ -353,10 +359,26 @@ impl Waiting {
             (self.expedite_blocker, Reason::ExpediteBlocker),
             (self.untagged, Reason::UntaggedRelease),
             (self.unlabelled_new, Reason::UnlabelledNew),
+            (self.stale_block, Reason::StaleBlock),
         ]
         .into_iter()
         .find_map(|(on, reason)| on.then_some(reason))
     }
+}
+
+/// The stale blocks of `facts`, one `g53:` line each: `waits-for-done` and
+/// `waits-for-split` of the desk patrol (G53).
+pub fn stale_blocks(facts: &RepoFacts) -> Vec<String> {
+    let mut items = Vec::new();
+    crate::domain::desk::checks::waits_for_done(facts, &mut items);
+    items
+        .iter()
+        .map(|i| {
+            let number = i.what.split_whitespace().next().unwrap_or_default();
+            let why = i.why.strip_suffix(", still blocked").unwrap_or(&i.why);
+            format!("g53: {number} {why}")
+        })
+        .collect()
 }
 
 /// Quick exit (`true`) or a full run, with the age of the last full run in
@@ -673,6 +695,65 @@ mod tests {
             core_pin,
             ..Waiting::default()
         }
+    }
+
+    fn blocked_waiting(n: u64, waits: &str) -> IssueFact {
+        IssueFact {
+            body: format!("Waits for: {waits}"),
+            ..issue(n, &["blocked", "stage:tdd"], "t")
+        }
+    }
+
+    #[test]
+    fn stale_blocks_lists_done_and_split_waits() {
+        let mut f = base();
+        f.issues.push(blocked_waiting(343, "#342"));
+        f.issues.push(blocked_waiting(684, "#683"));
+        f.issues.push(blocked_waiting(700, "#701"));
+        f.closed_refs.push("#342".into());
+        f.split_refs.push("#683".into());
+        assert_eq!(
+            stale_blocks(&f),
+            vec![
+                "g53: #343 waits for #342, all closed".to_string(),
+                "g53: #684 waits for #683, closed as not planned (split); name the children"
+                    .to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn stale_blocks_is_empty_when_a_blocker_is_open() {
+        let mut f = base();
+        f.issues.push(blocked_waiting(5, "#6"));
+        assert!(stale_blocks(&f).is_empty());
+    }
+
+    #[test]
+    fn a_stale_block_is_never_a_quick_exit() {
+        let t0 = epoch("2026-11-22T12:00:00Z").unwrap();
+        let b = Marker {
+            fp: "aa".into(),
+            full: "2026-11-22T12:00:00Z".into(),
+        }
+        .render();
+        let only = Waiting {
+            stale_block: true,
+            ..Waiting::default()
+        };
+        assert_eq!(
+            decide_all("aa", Some(&b), t0 + 3600, only),
+            (false, Reason::StaleBlock, Some(60))
+        );
+        assert_eq!(Reason::StaleBlock.word(), "stale-block");
+        let both = Waiting {
+            unlabelled_new: true,
+            ..only
+        };
+        assert_eq!(
+            decide_all("aa", Some(&b), t0 + 3600, both).1,
+            Reason::UnlabelledNew
+        );
     }
 
     #[test]
