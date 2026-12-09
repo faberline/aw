@@ -4,14 +4,21 @@
 use std::path::Path;
 
 use anyhow::{Context, Result};
+use base64::Engine;
 use serde_json::Value;
 
+use crate::domain::desk::advisories::{AuditRead, FailedJob, Holdings, LockFile, OpenIssue};
 use crate::domain::desk::facts::{CommentFact, IssueFact, PrFact, RepoFacts, RunFact};
-use crate::domain::desk::ports::{DeskSource, ReadError};
+use crate::domain::desk::ports::{AdvisorySource, DeskSource, ReadError};
 use crate::infrastructure::work::process::run;
 
 const PAGE: usize = 100;
 const MAX_PAGES: usize = 10;
+/// `aw desk advisories` reads the logs of this many failed jobs of a
+/// repository at most.
+const MAX_FAILED_JOBS: usize = 8;
+/// `aw desk advisories` reads this many lock files of a repository at most.
+const MAX_LOCKS: usize = 20;
 
 /// One GET of the GitHub API. Tests give a fake.
 pub trait Api {
@@ -286,6 +293,111 @@ impl<A: Api> DeskSource for GhDesk<A> {
             unreadable_refs: refs.unreadable,
             issues,
         })
+    }
+}
+
+impl<A: Api> GhDesk<A> {
+    fn default_branch(&self, repo: &str) -> Result<String, ReadError> {
+        let one = self.json(&format!("repos/{repo}"))?;
+        let branch = text(&one["default_branch"]);
+        if branch.is_empty() {
+            return Err(format!("gh api repos/{repo}: no default_branch"));
+        }
+        Ok(branch)
+    }
+}
+
+impl<A: Api> AdvisorySource for GhDesk<A> {
+    /// The newest push or schedule run of each workflow file. A run that
+    /// passed costs no more call. A run that is still in progress counts: a
+    /// job that failed already shows a new advisory before the run ends.
+    fn audit(&self, repo: &str) -> Result<AuditRead, ReadError> {
+        let branch = self.default_branch(repo)?;
+        let runs = self.json(&format!(
+            "repos/{repo}/actions/runs?branch={branch}&per_page=30"
+        ))?;
+        let mut seen: Vec<String> = Vec::new();
+        let mut read = AuditRead::default();
+        for r in runs["workflow_runs"].as_array().into_iter().flatten() {
+            if !matches!(r["event"].as_str(), None | Some("push" | "schedule")) {
+                continue;
+            }
+            let path = text(&r["path"]);
+            let workflow = if path.is_empty() {
+                text(&r["name"])
+            } else {
+                path
+            };
+            if seen.contains(&workflow) {
+                continue;
+            }
+            seen.push(workflow);
+            if r["conclusion"].as_str() == Some("success") {
+                continue;
+            }
+            let run = r["id"].as_u64().unwrap_or(0);
+            let jobs = self.json(&format!(
+                "repos/{repo}/actions/runs/{run}/jobs?per_page=100"
+            ))?;
+            for j in jobs["jobs"].as_array().into_iter().flatten() {
+                // `gate` only repeats the result of the other jobs.
+                if j["conclusion"].as_str() != Some("failure")
+                    || j["name"].as_str() == Some("gate")
+                    || read.failed.len() >= MAX_FAILED_JOBS
+                {
+                    continue;
+                }
+                let job = j["id"].as_u64().unwrap_or(0);
+                let log = self
+                    .api
+                    .get(&format!("repos/{repo}/actions/jobs/{job}/logs"))?;
+                read.failed.push(FailedJob {
+                    run,
+                    job,
+                    name: text(&j["name"]),
+                    log,
+                });
+            }
+        }
+        read.workflows = seen.len();
+        Ok(read)
+    }
+
+    fn holdings(&self, repo: &str) -> Result<Holdings, ReadError> {
+        let branch = self.default_branch(repo)?;
+        let tree = self.json(&format!("repos/{repo}/git/trees/{branch}?recursive=1"))?;
+        let mut locks = Vec::new();
+        let files = tree["tree"].as_array().into_iter().flatten().filter(|e| {
+            let path = e["path"].as_str().unwrap_or("");
+            e["type"].as_str() == Some("blob")
+                && (path == "Cargo.lock" || path.ends_with("/Cargo.lock"))
+        });
+        for entry in files.take(MAX_LOCKS) {
+            let call = format!("repos/{repo}/git/blobs/{}", text(&entry["sha"]));
+            let blob = self.json(&call)?;
+            let packed: String = text(&blob["content"])
+                .chars()
+                .filter(|c| !c.is_whitespace())
+                .collect();
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(packed)
+                .map_err(|_| format!("gh api {call}: not base64"))?;
+            locks.push(LockFile {
+                path: text(&entry["path"]),
+                text: String::from_utf8_lossy(&bytes).into_owned(),
+            });
+        }
+        let issues = self
+            .rows(&format!("repos/{repo}/issues?state=open"))?
+            .iter()
+            .filter(|row| row.get("pull_request").is_none())
+            .map(|row| OpenIssue {
+                number: row["number"].as_u64().unwrap_or(0),
+                title: text(&row["title"]),
+                body: text(&row["body"]),
+            })
+            .collect();
+        Ok(Holdings { locks, issues })
     }
 }
 

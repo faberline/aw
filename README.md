@@ -490,6 +490,47 @@ It exits 0 when every call worked, even if it lists items. It exits 1 when a
 repository cannot be read; that repository is listed as `unknown`, never as
 clean. The list is a start: the desk still reads each item.
 
+### Advisory scan
+
+`aw desk advisories` answers one question: when the dependency audit of one
+repository names an advisory, which other repositories hold the same crate
+version. It reads through `gh api` (REST only) and changes nothing.
+
+```bash
+aw desk advisories                   # every repository of [desk] in aw.toml, and aw
+aw desk advisories --repo lumen --repo core
+aw desk advisories --json
+```
+
+For each repository it reads the newest push or schedule run of each workflow
+on the default branch. For a run that did not pass, it reads the logs of the
+failed jobs (not `gate`; 8 logs at most) and takes each advisory id, its crate
+and its fixed range from the `cargo deny` or `cargo audit` output. The name of
+the job does not matter. When an advisory is found, it reads the `Cargo.lock`
+files of the default branch of every repository in the list (20 at most for
+each repository) and the open issues.
+
+The output has one section for each advisory and one line for each repository:
+
+- `- [ ] <repo>: affected, <lock> holds <crate> <version>; no open issue names <id>`:
+  a lock file holds a version outside the fixed range, and no open issue has
+  the advisory id in its title or body.
+- `- <repo>: affected, ...; open issue #N`: an issue names the id already.
+- `- <repo>: not affected, ...`: no lock file holds the crate, or every version
+  is in the fixed range.
+- `- [ ] <repo>: check by hand, ...`: the fixed range or a lock file was not read.
+- `- [ ] <repo>: unknown, cannot read <call>`.
+
+The last section, `Audits`, says for each repository what the scan found:
+`advisory`, `red` (failed jobs with no advisory id), `clean`, `no-run` or
+`unknown`.
+
+Limits: the log gives the fixed range only. A version from before the defect
+shows as `affected`. Only the newest 30 runs of the default branch are read.
+
+It exits 0 when every call worked. It exits 1 when a repository or a lock file
+cannot be read.
+
 ## Milestone release gate
 
 Three commands decide when a milestone gets a release tag. They read one

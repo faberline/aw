@@ -19,6 +19,7 @@ use crate::application::run::{Client, Event, RunServices};
 use crate::application::security::{self, SecurityServices};
 use crate::application::standards::{self, StandardsServices};
 use crate::application::work::{self, ClaimOutcome, Outcome, Services};
+use crate::domain::desk::advisories::Report as AdvisoryReport;
 use crate::domain::desk::report::Report;
 use crate::domain::release::receipt::GcpPaths;
 use crate::domain::work::ports::{PortError, PortResult};
@@ -452,6 +453,29 @@ enum DeskCommand {
     /// built-in repository list. It changes nothing.
     /// Exit codes: 0 done, 1 a repository could not be read, 2 a usage error.
     Patrol(PatrolTarget),
+    /// Read the failed jobs of the newest run of each workflow on the default
+    /// branch of each repository. For each advisory that a `cargo deny` or
+    /// `cargo audit` log names, print for every repository whether a
+    /// `Cargo.lock` holds an affected version of the crate and whether an
+    /// open issue names the advisory id. It reads through `gh api` (REST)
+    /// and changes nothing.
+    /// Exit codes: 0 done, 1 a repository could not be read, 2 a usage error.
+    Advisories(AdvisoriesTarget),
+}
+
+/// What `aw desk advisories` reads.
+#[derive(Args, Clone, Debug, Default)]
+pub struct AdvisoriesTarget {
+    /// Scan only these repositories (`name` or `owner/name`). Repeat it.
+    /// Default: `[desk] repos` of `aw.toml` and aw.
+    #[arg(long, value_name = "REPO")]
+    pub repo: Vec<String>,
+    /// Print the same data as JSON.
+    #[arg(long)]
+    pub json: bool,
+    /// A folder inside the aw checkout. Default: the current directory.
+    #[arg(long, value_name = "DIR")]
+    pub dir: Option<PathBuf>,
 }
 
 /// What `aw supervise --check` reads. It changes nothing.
@@ -740,6 +764,16 @@ impl Cli {
         }
     }
 
+    /// The target of `aw desk advisories`, if that is the command.
+    pub fn advisories_target(&self) -> Option<&AdvisoriesTarget> {
+        match &self.command {
+            Command::Desk {
+                command: DeskCommand::Advisories(target),
+            } => Some(target),
+            _ => None,
+        }
+    }
+
     /// The target of `aw release-contract`, if that is the command.
     pub fn release_contract_target(&self) -> Option<&ContractTarget> {
         match &self.command {
@@ -1014,6 +1048,20 @@ pub fn run_supervise_check(check: &crate::application::supervise::Check) -> Exit
 
 /// Print the patrol report. Exit 1 when a repository could not be read.
 pub fn run_desk_patrol(report: &Report, json: bool) -> Exit {
+    if json {
+        println!("{}", report.json());
+    } else {
+        print!("{}", report.markdown());
+    }
+    if report.has_unknown() {
+        Exit::Failed
+    } else {
+        Exit::Ok
+    }
+}
+
+/// Print the advisory report. Exit 1 when a repository could not be read.
+pub fn run_desk_advisories(report: &AdvisoryReport, json: bool) -> Exit {
     if json {
         println!("{}", report.json());
     } else {

@@ -6,6 +6,7 @@ mod claim;
 mod cli;
 mod coverage;
 mod desk;
+mod desk_advisories;
 mod meta;
 mod metadoc;
 mod metadoc_guides;

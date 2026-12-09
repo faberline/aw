@@ -65,7 +65,7 @@ fn each_rule_number_is_defined_once() {
         assert_eq!(at.len(), 1, "G{n} is defined in {at:?}");
     }
     let all: Vec<u32> = found.keys().copied().collect();
-    assert_eq!(all, (1..=109).collect::<Vec<u32>>());
+    assert_eq!(all, (1..=110).collect::<Vec<u32>>());
 }
 
 /// The text of one rule of `SKILL.md`, from its heading to the next rule.
@@ -717,9 +717,6 @@ fn g109_opens_an_investigation_issue_for_logs_of_another_repository_with_no_prov
     assert!(g108.contains("goes to the desk, test G109 (below)."));
     assert!(main.contains("Another exception: G109 (below)"));
     assert!(main.contains("(G109, below)"));
-    assert!(
-        main.contains("- G109: a failure with logs from another repository and no proved cause.")
-    );
     assert!(decisions.contains("G102, G106, G108 or G109) whose checks pass"));
     assert!(main.len() < 240_000, "SKILL.md has {} bytes", main.len());
     // The prompt has the sentence, the create list, the label list and the core line.
@@ -735,4 +732,26 @@ fn g109_opens_an_investigation_issue_for_logs_of_another_repository_with_no_prov
     ));
     assert!(prompt.contains("Since faberline/aw#875"));
     assert!(prompt.contains("Without them, G109 does not run: the supervisor keeps the old path"));
+}
+
+#[test]
+fn g110_lets_the_desk_decide_a_change_that_an_earlier_owner_answer_picked() {
+    // faberline/aw#890.
+    let main = read("SKILL.md");
+    let rule = rule_of(
+        &main,
+        "### A change of acceptance text that an earlier owner answer already picked (G110)",
+    );
+    for text in [
+        "`類型：中控可決定`, and not `類型：需要使用者`",
+        "closed aw `decision` issue",
+        "the link and a quote of the owner's words",
+        "shows that the change matches the answer",
+        "when the change goes against the earlier answer, when the answer does not cover it",
+        "It adds no write.",
+        "The routine prompt needs no new line.",
+    ] {
+        assert!(rule.contains(text), "G110 does not say: {text}");
+    }
+    assert!(main.contains("(G110, below)"));
 }

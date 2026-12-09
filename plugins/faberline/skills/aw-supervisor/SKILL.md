@@ -91,7 +91,7 @@ The routine prompt must list the G78 label writes; without them, the issue has n
 Another exception: G79 (below) lets you open one issue in another repository that an aw routine serves, when a spec `blocked` signal of `<target>` proves the cause is there.
 The routine prompt must list the G79 write; without it, G79 does not run, and the item goes to the desk as a `中控可決定` item.
 Another exception: G108 (below) lets you open that issue for a spec or tdd `blocked` signal whose evidence is the code at the newest release tag of the other repository. It works only with the `G108` sentence of `ROUTINE-PROMPT.md`; without it the item goes to the desk.
-Another exception: G109 (below) lets you open one investigation issue there for a spec `blocked` signal with CI logs from code of the other repository and no proved cause. It works only with the `G109` sentence of `ROUTINE-PROMPT.md`; without it the item goes to the desk.
+Another exception: G109 (below), only with its `G109` sentence.
 Another exception: G80 (below) lets you add `expedite` to an open child of a split parent that had `expedite`.
 The routine prompt must list the G80 label write; without it, G80 does not run, and the label change goes to the desk.
 Another exception: G82 (below) uses the G21 label writes to remove `blocked` from an issue whose tdd download only the routine network refuses.
@@ -261,7 +261,8 @@ Look only at these:
 - bb. A G88 item whose recommended option only narrows a criterion that the split wrote (G106, below).
 - bc. In a full run: each issue of G89 whose targets you all read as closed completed (G107, below).
 - bd. Spec or tdd `blocked` signals that name another repository as the place of the fix, with no CI run as evidence (G108, below).
-- be. Spec `blocked` signals with CI logs from code of another repository and no proved cause (G109, below).
+- be. Spec `blocked` signals with CI logs of another repository (G109, below).
+- bf. A change of acceptance text that an earlier owner answer on a closed `decision` issue already picked (G110, below).
 
 ### 5. Find root causes before you act
 
@@ -542,7 +543,6 @@ Each of these rules is in `special-desk-decisions.md`:
 - G105: close as not planned an open issue that an earlier owner answer covers.
 - G106: the narrowing option of a G88 item is executed in the same pass.
 - G108: a cause in another repository that a `blocked` signal proves with the code at a release tag.
-- G109: a failure with logs from another repository and no proved cause.
 
 This rule is in `special-blocked-recheck.md`:
 
@@ -1492,7 +1492,7 @@ The item is `類型：中控可決定` when the recommended option (the first on
 
 1. It keeps the acceptance criteria of the issue as written.
 2. It starts no paid run, and it needs no tag.
-3. Outside `<target>`, it needs only a new issue in another Faberline cloud repository. The desk opens that issue. You do not write in another repository (G54). The exception is G79 (below): when the signal proves the cause with a run, a job and log lines, you open that issue yourself, and no `decision` item is necessary. G108 (below) is the same exception for a spec or tdd signal whose evidence is the code at the newest release tag. G109 (below) is the exception for CI logs with no proved cause.
+3. Outside `<target>`, it needs only a new issue in another Faberline cloud repository. The desk opens that issue. You do not write in another repository (G54). The exception is G79 (below): when the signal proves the cause with a run, a job and log lines, you open that issue yourself, and no `decision` item is necessary. G108 (below) is the same exception for a spec or tdd signal whose evidence is the code at the newest release tag.
 
 The item stays `類型：需要使用者` when the recommended option does one of these:
 
@@ -1879,7 +1879,7 @@ You open the issue in the other repository yourself, and you open no `decision` 
 3. No open issue in the other repository covers the failure. Search its open issues for the test name and for the run id (G43): `gh api "search/issues?q=repo:<owner>/<repo>+is:issue+is:open+<test name>"`, then the same with the run id.
 4. The issue asks for no payment, no paid run, no tag and no change of product direction.
 
-When one of them is false, do not use this rule. Test G108 (below) first: it is for a spec or tdd signal with no CI run, whose evidence is the code at the newest release tag. When G108 does not apply either, test G109 (below): it is for CI logs from code of the other repository with no proved cause. When no rule applies, follow G57 and G54: the item goes to the desk as before. When an open issue of step 3 covers the failure, use it: do step 7 with its number, and open nothing.
+When one of them is false, do not use this rule. Test G108 (below) first: it is for a spec or tdd signal with no CI run, whose evidence is the code at the newest release tag. When G108 does not apply either, test G109 (below), then follow G57 and G54: the item goes to the desk as before. When an open issue of step 3 covers the failure, use it: do step 7 with its number, and open nothing.
 
 Then:
 
@@ -2156,6 +2156,22 @@ Write the item with these parts:
 Do not execute this item under G21 or G54: an option that narrows a criterion stays outside G54. Execute it under G106 (below) when each check of G106 is true and the routine prompt has the `G106` sentence. In every other case do not edit the criterion yourself: the desk decides and does the writes.
 The item stays `類型：需要使用者` when a check above is `not shown`, when the narrowed criterion removes a case that a test of the default branch covers, or when the criterion is a milestone exit condition.
 This rule adds no write. The routine prompt needs no new line. The writes of the narrowing option are the writes of G106.
+
+### A change of acceptance text that an earlier owner answer already picked (G110)
+
+"Keep the acceptance as written" (G54) says that a change of acceptance text is `類型：需要使用者`. The reason is that the owner accepted the text. That reason does not hold when the owner already chose this direction (evidence, 2026-12-09: faberline/aw#890 for faberline/lumen#725 and #726; the earlier owner answer was faberline/aw#877).
+
+A change of acceptance text is `類型：中控可決定`, and not `類型：需要使用者`, when all of these are true. Read each one in this pass (G14, G19, G24):
+
+1. An earlier owner answer on a closed aw `decision` issue picked the direction of the change. Read the closed issue and the answer itself.
+2. The `decision` issue names that answer: the link and a quote of the owner's words (`shown: <link>`).
+3. The `decision` issue shows that the change matches the answer: it puts the new text and the quoted words side by side, and the answer covers this issue by name, number or stated class.
+
+The change only follows the direction that the owner chose. It does not go beyond it.
+
+The item stays `類型：需要使用者` when the change goes against the earlier answer, when the answer does not cover it, or when a check above is `not shown`.
+
+This rule sets the type only. It adds no write. The writes of the item stay with the desk, unless another rule (G54, G106) allows them. The routine prompt needs no new line.
 
 ### A false criterion that a worker run wrote on a tracking or gap issue (G100)
 
